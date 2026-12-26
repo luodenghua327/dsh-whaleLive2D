@@ -1,8 +1,12 @@
-# DeepSeek 鲸鱼娘 Q 版分层木偶 · 0.1.8
+# DeepSeek 鲸鱼娘 Q 版分层木偶 · 0.1.9
 
 插件基于用户提供的鲸鱼娘 v6 同人素材，可在本机预览分层呼吸、检查补画、编辑单图动作，或从插件接口控制角色。
 
 正面木偶使用 WebGL 2 和 Canvas 2D，独立运行，无需 Cubism Editor 或 SDK。包内无 `.moc3` 及 `.model3.json`。本插件为非官方社区同人作品（与 DeepSeek 官方无关），代码与素材均按 MIT License 开源，详见 [LICENSE](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE) 与 [LICENSE-ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。
+
+## 0.1.9 文档与链接修复
+
+README 与随包文档里的文件、图片与锚点引用全部改为绝对 GitHub 链接（在 GitHub、npm 包页、DSH 详情页 / dshmarket 等渲染处都可点击；0.1.8 在 npm 包页上的相对链接会 404）。「目录」改为可点击列表，截图表格补上源文件链接，正文里的文件名、脚本名也都成了链接。功能、素材与运行行为与 0.1.8 相同。
 
 ## 0.1.8 桌面右键菜单单次播放
 
@@ -202,13 +206,13 @@ whale.playSequence(clip);
 
 **要求**：DSH `0.2.2-rc.5` 实测（[`package.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/package.json) 声明 `engines.dsh: ">=0.2.2-rc.5"`；0.3 / 0.4 未实测）。插件本体零 npm 依赖、无构建脚本，从 npm 或 GitHub 安装都不需要允许构建脚本（allowBuilds）。**发布渠道**：npm 包 `dsh-whale-live2d` 与 GitHub 仓库 `luodenghua327/dsh-whaleLive2D` 内容一致（同一 `files` 白名单），任选其一安装即可。
 
-**方式 A（DSH Desktop / Web 界面）**：插件页 → **添加插件** → **安装第三方插件** → 填 `dsh-whale-live2d`（npm 包名，推荐；发布不足 24 小时时填 `dsh-whale-live2d@0.1.8`）或 `github:luodenghua327/dsh-whaleLive2D`（或完整仓库 URL）→ 安装 → 启用；安装/启用后重启 DSH 或按页面提示激活。
+**方式 A（DSH Desktop / Web 界面）**：插件页 → **添加插件** → **安装第三方插件** → 填 `dsh-whale-live2d`（npm 包名，推荐；发布不足 24 小时时填 `dsh-whale-live2d@0.1.9`）或 `github:luodenghua327/dsh-whaleLive2D`（或完整仓库 URL）→ 安装 → 启用；安装/启用后重启 DSH 或按页面提示激活。
 
 **方式 B（CLI）**：
 
 ```sh
 dsh plugin --profile <profile> add dsh-whale-live2d                       # npm 包（推荐）
-dsh plugin --profile <profile> add dsh-whale-live2d@0.1.8                 # 刚发布不足 24 小时时写版本号（PNPM 会静默跳过 24h 内的新版本）
+dsh plugin --profile <profile> add dsh-whale-live2d@0.1.9                 # 刚发布不足 24 小时时写版本号（PNPM 会静默跳过 24h 内的新版本）
 dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D   # 或从 GitHub 源码安装
 dsh --profile <profile> --dump-config     # 应看到 "# == dsh-whale-live2d" 这一层
 ```
@@ -425,14 +429,14 @@ npm test
 
 ## 验证记录
 
-- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 命名对齐后的 0.1.8）；Release `v0.1.8`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.8>（附 `dsh-whale-live2d.tgz`，约 37 MB，`npm pack` 产物，供无 npm 时的 tarball 安装/离线安装）；awesome-dsh-plugin 收录 PR [#26846](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26846) 已提（`category: fun`，已按 npm 源更新：去掉 `tarball` 行、无 `npm:` 键；`check` 通过，仅 `Submission gate` 因仓库未满 1 天为红，2026-12-27 20:19 HKT 后自动重跑）。
-- **npm 发布**（2026-12-26 20:33）：`dsh-whale-live2d@0.1.8` 已上线并成为 `latest`（tarball SHA1 `19616bb8d1fd5d2c32687082435b8e0204d25d2b`，37,076,866 B；npmmirror 已同步）。隔离 profile `npm-test` 用 `dsh plugin --profile npm-test add dsh-whale-live2d@0.1.8` 安装（5.7 s），`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动后 `/api/state` 返回 `toolRegistered: true`、演示页 200、跨站 `Origin` 403。注：发布不足 24 小时时 `dsh plugin add dsh-whale-live2d` 会被 PNPM 跳过，需写 `dsh-whale-live2d@0.1.8`。
+- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 命名对齐后的 0.1.8；0.1.9 为文档与链接修复版，功能同 0.1.8）；Release `v0.1.8`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.8>（附 `dsh-whale-live2d.tgz`，约 37 MB，`npm pack` 产物，供无 npm 时的 tarball 安装/离线安装）；最新 Release `v0.1.9`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.9>（附同名 `dsh-whale-live2d.tgz`，与 npm 0.1.9 同内容）；awesome-dsh-plugin 收录 PR [#26846](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26846) 已提（`category: fun`，已按 npm 源更新：去掉 `tarball` 行、无 `npm:` 键；`check` 通过，仅 `Submission gate` 因仓库未满 1 天为红，2026-12-27 20:19 HKT 后自动重跑）。
+- **npm 发布**（2026-12-26）：`dsh-whale-live2d@0.1.8` 于 20:33 首次上线（tarball SHA1 `19616bb8d1fd5d2c32687082435b8e0204d25d2b`，37,076,866 B）；`0.1.9` 为修复 README/文档绝对链接后重发（当前 `latest`；npmmirror 已同步）。隔离 profile `npm-test` 用 `dsh plugin --profile npm-test add dsh-whale-live2d@0.1.8` 安装（5.7 s），`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动后 `/api/state` 返回 `toolRegistered: true`、演示页 200、跨站 `Origin` 403。注：发布不足 24 小时时 `dsh plugin add dsh-whale-live2d` 会被 PNPM 跳过，需写 `dsh-whale-live2d@0.1.9`。
 - **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-link add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == dsh-whale-live2d` 层与 `config: {}`；在 profile 的 [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml) 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
 - **GitHub 直装实测**（2026-12-26，隔离 `DSH_HOME` + 新 profile）：命名对齐前（`lfai-whale-live2d`）与命名对齐后（`dsh-whale-live2d`）均用 `dsh plugin --profile <新 profile> add github:luodenghua327/dsh-whaleLive2D` 安装成功（pnpm 11.28.5）；对齐后装入 `dsh-whale-live2d` 文件（含 `desktop/` 源码与 `demo/screenshots/`，不含 `desktop/node_modules`）；`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后桥 `GET /api/state` 返回 `toolRegistered: true`、`GET /` 演示页 200、跨站 `Origin` 请求 403。
 - **自动化**：`node --test test/*.test.mjs` 共 72 项全部通过（含控制桥安全栅栏 F1–F10、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；[`demo/待机与补画.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html) 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
 - **命名对齐（2026-12-26 晚）**：发布包、DSH 层 id、工具名、桌面组件、版权行统一为 `dsh-whale-live2d`（仓库名保持 `dsh-whaleLive2D`；[`pilosa.plugin.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/pilosa.plugin.json) 的 id/command 同步；服务回退 pilosa → lfai → tools）；素材来源改为作者本人确认（AI 绘制 + 人工补全；非独立核实）；本机路径清理为 `%USERPROFILE%`；仓库目录改为 `D:\LinuxForAi\dsh-whale-live2d`。
 - **收尾加固（2026-12-26 晚）**：[`docs/DETAIL*.md`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/docs) 写成完整详情页（头图 [`preview.svg`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/preview.svg)）；[`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)、[`README.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md)、[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)、[`ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md) 增加“角色题材与来源”（社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象；参考过社区资料与 aigengtu 三视图，其中部分社区图标注 CC BY-NC-SA 4.0；**未直接使用站点图片**；角色题材与参考图第三方权利未逐一核实；素材为作者本人 AI 绘制/补全，作者确认）；清理本机路径（改为 `%USERPROFILE%`）；[`pilosa.plugin.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/pilosa.plugin.json) 进包；控制桥加远端回环校验、请求体上限、静态路径前缀分隔符；[`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)/[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)/[`desktop/README.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/README.md) 的转义反引号清理；Release 资产按新 commit 重新打包。
-- **链接修复（2026-12-26 晚）**：README 与随包文档里的文件、图片、锚点引用全部改为绝对 GitHub 链接（`https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/...`；GitHub、npm 包页、DSH 详情页 / dshmarket 等渲染处都可点）；目录改为可点击列表、截图表格加源文件链接；[`docs/DETAIL.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.md) / [`docs/DETAIL.zh.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.zh.md) 的头图 `preview.svg` 保持相对路径（DSH 详情页按包内相对路径解析）。GitHub 上已生效；npm 包页的 README 是发布时快照，需要重新发布一版才会更新。
+- **链接修复（2026-12-26 晚）**：README 与随包文档里的文件、图片、锚点引用全部改为绝对 GitHub 链接（`https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/...`；GitHub、npm 包页、DSH 详情页 / dshmarket 等渲染处都可点）；目录改为可点击列表、截图表格加源文件链接；[`docs/DETAIL.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.md) / [`docs/DETAIL.zh.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.zh.md) 的头图 `preview.svg` 保持相对路径（DSH 详情页按包内相对路径解析）。已随 0.1.9 发布同步到 npm 包页。
 - **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `dsh-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin PR #26846 的合并（已提、gate 等仓库满 1 天自动重跑）；dshmarket 安装本包（npm 源）未单独实测；Electron 悬浮窗在干净机器上的首次安装（本机 `desktop/node_modules` 已预装）。
 
 ## 致谢与出处
