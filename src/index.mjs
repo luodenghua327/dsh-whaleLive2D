@@ -1,0 +1,271 @@
+// lfai-whale-live2d —— 非官方社区同人 DeepSeek 鲸鱼娘 Q版 Live2D 风格角色插件（MIT 开源）
+// 兼容形态：
+//   - 原版 dsh / cordis：file:// ESM 命名导出（export const inject / export function apply），
+//     不导出 default —— dsh/cordis 加载器对带 default 的模块会忽略命名 export const inject。
+//   - lfai 宿主 / 旧 mock ctx：apply(ctx, config) 仍可用；ctx.lfai.tools 或 ctx.tools 均走可选守卫读取。
+// 零 npm 依赖。provide 先行；读取未 inject 的服务走 try/catch + ctx.reflect.get 兜底。
+//
+// 提供服务 "whaleLive2d"：AI 可直接调用的控制 API。
+// 可选：config.bridgePort 打开本机回环 HTTP 桥（默认关闭），让浏览器演示页与插件共享同一状态；
+//       config.mcp === true 时不在 apply 内启动 MCP（MCP 由 mcp/server.mjs 独立进程运行，作为兜底通道）。
+
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { dirname, join, normalize, extname } from 'node:path';
+import { WhaleController, METHODS, PARAM_SPEC, TRANSFORM_SPEC } from './controller.mjs';
+import { feature, FEATURE_SPECS, validateSpecs } from './feature.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const PLUGIN_ROOT = join(HERE, '..');
+export const SERVICE_NAME = 'whaleLive2d';
+export const TOOL_NAME = 'lfai-whale-live2d__invoke';
+
+export function loadModel() {
+  return JSON.parse(readFileSync(join(PLUGIN_ROOT, 'runtime', 'model.json'), 'utf8'));
+}
+
+export function createWhaleLive2d(options = {}) {
+  const model = options.model ?? loadModel();
+  const controller = new WhaleController(model, options);
+  const enabled = options.enabled !== false;
+  // 状态回执统一带分级标记（可选档）：凡是含 view/expression 的状态对象都补 feature。
+  const mark = (r) => (r && typeof r === 'object' && !Array.isArray(r) && 'view' in r && 'expression' in r && !('feature' in r))
+    ? { ...r, feature: feature('WHALE-LIVE2D', enabled, {}) }
+    : r;
+  const api = {
+    model,
+    controller,
+    methods: METHODS,
+    paramSpec: PARAM_SPEC,
+    transformSpec: TRANSFORM_SPEC,
+    invoke: (method, args) => mark(controller.invoke(method, args)),
+    // 状态回执带统一分级标记（可选档）：字段固定 id/tier/optional/defaultEnabled/enabled。
+    // toolRegistered 是诊断字段：真 dsh/cordis 里是否已成功登记 lfai-whale-live2d__invoke。
+    getState: () => ({ ...controller.getState(), feature: feature('WHALE-LIVE2D', enabled, {}), toolRegistered: Boolean(api.toolRegistered) }),
+    getFeature: () => feature('WHALE-LIVE2D', enabled, { bridgeEnabled: Boolean(api.bridge) }),
+    listExpressions: () => controller.listExpressions(),
+    listViews: () => controller.listViews(),
+    listMotions: () => controller.listMotions(),
+    listMouths: () => controller.listMouths(),
+    listParams: () => controller.invoke('listParams'),
+    setExpression: (name) => mark(controller.setExpression(name)),
+    setView: (name) => mark(controller.setView(name)),
+    setMouth: (m) => mark(controller.setMouth(m)),
+    setParams: (p) => mark(controller.setParams(p)),
+    lookAt: (x, y) => mark(controller.lookAt(x, y)),
+    setTransform: (t) => mark(controller.setTransform(t)),
+    nudgeTransform: (d) => mark(controller.nudgeTransform(d)),
+    resetTransform: () => mark(controller.resetTransform()),
+    blink: () => mark(controller.blink()),
+    setAutoBlink: (on) => mark(controller.setAutoBlink(on)),
+    setIdle: (on) => mark(controller.setIdle(on)),
+    playMotion: (n) => mark(controller.playMotion(n)),
+    listSequences: () => controller.listSequences(),
+    playSequence: (clip) => mark(controller.playSequence(clip)),
+    pauseSequence: () => mark(controller.pauseSequence()),
+    resumeSequence: () => mark(controller.resumeSequence()),
+    seekSequence: (ms) => mark(controller.seekSequence(ms)),
+    stopSequence: () => mark(controller.stopSequence()),
+    setTalking: (on) => mark(controller.setTalking(on)),
+    reset: () => mark(controller.reset()),
+    /** 订阅状态变化（演示页桥接用）。 */
+    onChange: (fn) => controller.onChange(fn),
+  };
+  return api;
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.css': 'text/css; charset=utf-8' };
+
+/**
+ * 本机回环 HTTP 桥 + 静态文件服务（仅 127.0.0.1）。
+ *  GET  /api/state          → 当前状态
+ *  GET  /api/events         → SSE 状态推送
+ *  POST /api/invoke {method,args} → 调用控制方法
+ *  GET  /demo/ ...          → 演示页、运行时与素材
+ */
+export function startBridge(api, { port = 0, host = '127.0.0.1' } = {}) {
+  const clients = new Set();
+  const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+  const isLoopbackHost = (header) => {
+    try { return LOOPBACK.has(new URL(`http://${header}`).hostname); } catch { return false; }
+  };
+  const sameOrigin = (origin, header) => {
+    try { const o = new URL(origin); return (o.protocol === 'http:' || o.protocol === 'https:') && o.host === header; } catch { return false; }
+  };
+  const deny = (res, code) => {
+    res.writeHead(403, { 'content-type': MIME['.json'], 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ ok: false, error: { code } }));
+  };
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const hostHeader = req.headers.host || '';
+    const origin = req.headers.origin;
+    const isPost = req.method === 'POST';
+    // 安全栅栏（桥只给本机用；默认关闭，开启后仍拒绝浏览器跨站访问）：
+    // 1) Host 必须是回环地址——防 DNS rebinding（恶意域名解析到 127.0.0.1 后以其域名访问）；
+    // 2) 带 Origin 的跨站请求一律拒绝；同源（/demo/ 页面）放行；
+    // 3) Origin: null 只允许 GET（desktop/pet.html 以 file:// 打开，用 EventSource 读状态），
+    //    POST /api/invoke 拒绝 null（防沙箱 iframe、本机任意网页调用控制接口）；
+    // 4) 不带 Origin 的请求（MCP、curl、Node 测试）照常——它们不是浏览器跨站场景。
+    if (!isLoopbackHost(hostHeader)) return deny(res, 'forbidden_host');
+    const same = origin !== undefined && sameOrigin(origin, hostHeader);
+    if (origin !== undefined && origin !== 'null' && !same) return deny(res, 'forbidden_origin');
+    if (origin === 'null' && isPost) return deny(res, 'forbidden_origin');
+    res.setHeader('Access-Control-Allow-Origin', origin !== undefined && origin !== 'null' ? origin : '*');
+    res.setHeader('Access-Control-Allow-Headers', 'content-type');
+    if (origin !== undefined) res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    if (url.pathname === '/api/state') {
+      res.writeHead(200, { 'content-type': MIME['.json'] });
+      res.end(JSON.stringify(api.getState()));
+      return;
+    }
+    if (url.pathname === '/api/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+      res.write(`data: ${JSON.stringify(api.getState())}\n\n`);
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+    if (url.pathname === '/api/invoke' && req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      try {
+        const { method, args } = JSON.parse(body || '{}');
+        const result = api.invoke(method, args);
+        res.writeHead(200, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify({ ok: true, result }));
+      } catch (e) {
+        res.writeHead(400, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify({ ok: false, error: { code: e.code ?? 'error', message: e.message, available: e.available } }));
+      }
+      return;
+    }
+    // 静态文件：只允许插件目录内
+    let p = decodeURIComponent(url.pathname);
+    if (p === '/' || p === '/demo' || p === '/demo/') p = '/demo/index.html';
+    const file = normalize(join(PLUGIN_ROOT, p));
+    if (!file.startsWith(PLUGIN_ROOT)) { res.writeHead(403); res.end(); return; }
+    try {
+      const data = readFileSync(file);
+      res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+      res.end(data);
+    } catch {
+      res.writeHead(404); res.end('not found');
+    }
+  });
+  const off = api.onChange((state) => {
+    const msg = `data: ${JSON.stringify(state)}\n\n`;
+    for (const c of clients) c.write(msg);
+  });
+  return new Promise((resolve) => {
+    server.listen(port, host, () => {
+      const addr = server.address();
+      resolve({ server, port: addr.port, url: `http://${host}:${addr.port}/`, close: () => { off(); for (const c of clients) c.end(); server.close(); } });
+    });
+  });
+}
+
+/**
+ * 读取可选服务：dsh/cordis fiber ctx 读取未 inject 的服务会抛错，故先用 try/catch，
+ * 再经 ctx.reflect.get(name, true)（cordis 提供的无 inject 读取入口）兜底。
+ * 旧 mock / plain ctx 直接返回 ctx[name]。
+ */
+function readOptionalService(ctx, name) {
+  if (!ctx || (typeof ctx !== 'object' && typeof ctx !== 'function')) return undefined;
+  try {
+    const v = ctx[name];
+    if (v !== undefined && v !== null) return v;
+  } catch { /* dsh/cordis：cannot get property without inject */ }
+  try {
+    const reflect = ctx.reflect;
+    if (reflect && typeof reflect.get === 'function') {
+      const v = reflect.get(name, true);
+      if (v !== undefined && v !== null) return v;
+    }
+  } catch { /* ignore */ }
+  return undefined;
+}
+
+/** 构造工具定义：同时满足 dsh ToolDefinition（parameters + output.schema/render）与旧 lfai 指令登记（risk）。 */
+export function buildToolDefinition(api) {
+  return {
+    name: TOOL_NAME,
+    risk: 'low',
+    description: '控制鲸鱼娘角色：表情、视角（大角度/转身）、嘴型、视线、动作、整体图像实时位移/旋转（setTransform / nudgeTransform / resetTransform，顺时针角度，头部不超出渲染范围）及姿态序列（listSequences / playSequence）。参数 {method, args}',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        method: { type: 'string', description: '控制方法名，例如 setExpression / setView / playMotion / setTransform / nudgeTransform / playSequence / getState' },
+        args: { type: 'object', additionalProperties: true, description: '方法参数对象，例如 {"name":"happy"}' },
+      },
+      required: ['method'],
+    },
+    output: {
+      // 任意 JSON 值（标注式空约束 schema），与 controller.invoke 的返回值一致。
+      schema: { description: '鲸鱼娘控制方法返回值（JSON）' },
+      render: (_args, value) => [{ type: 'text', text: typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value)) }],
+    },
+    execute: async ({ method, args } = {}) => api.invoke(method, args),
+  };
+}
+
+/** lfai / dsh 插件入口。config = { enabled?, bridgePort?, bridgeHost? }；bridgePort 默认关闭。 */
+export function apply(ctx, config = {}) {
+  if (config.enabled === false) return undefined;
+  const api = createWhaleLive2d({ enabled: true });
+  // cordis fiber ctx：provide 先行（provide 后才能读 ctx.whaleLive2d）；无 provide 的旧 mock 走赋值。
+  if (ctx && typeof ctx === 'object') {
+    if (typeof ctx.provide === 'function') {
+      try { ctx.provide(SERVICE_NAME, api); } catch { /* fallthrough */ }
+    }
+    try { ctx[SERVICE_NAME] = api; } catch { /* fiber ctx：provide 后只读，赋值被拒属正常 */ }
+  }
+  // 登记 AI 可调用指令：可选读取 ctx.lfai.tools / ctx.tools，均不存在时静默跳过（不阻止挂载）。
+  // 真 dsh/cordis 里 tools 服务可能晚于本插件 apply 才 ACTIVE：用 ctx.inject(['tools'], cb)
+  // 建子 fiber 等它就绪再登记（只等这一条、不是模块级必需 inject），旧 mock/plain ctx 直接读。
+  let toolRegistered = false;
+  const registerTool = (tools) => {
+    if (toolRegistered || !tools || typeof tools.register !== 'function') return;
+    try {
+      const off = tools.register(buildToolDefinition(api));
+      toolRegistered = true;
+      api.toolRegistered = true;
+      if (typeof off === 'function') api.unregisterTool = off;
+    } catch (e) {
+      api.toolRegisterError = String(e?.message ?? e);
+    }
+  };
+  const lfai = readOptionalService(ctx, 'lfai');
+  const lfaiTools = lfai && typeof lfai === 'object' ? lfai.tools : undefined;
+  if (lfaiTools && typeof lfaiTools.register === 'function') {
+    registerTool(lfaiTools);
+  } else {
+    registerTool(readOptionalService(ctx, 'tools'));
+    if (!toolRegistered && ctx && typeof ctx.inject === 'function') {
+      try {
+        const fiber = ctx.inject(['tools'], (subCtx) => {
+          try { registerTool(subCtx.tools); } catch (e) { api.toolRegisterError = String(e?.message ?? e); }
+        });
+        // 兼容 cordis 返回 thenable fiber：吞掉未处理拒绝，失败不阻断插件
+        if (fiber && typeof fiber.then === 'function') fiber.then?.(() => {}, () => {});
+      } catch { /* ignore */ }
+    }
+  }
+  // 本机控制桥默认关闭：只有显式给数字端口（或数字字符串）才启动。
+  if (config.bridgePort !== undefined && config.bridgePort !== null && config.bridgePort !== false) {
+    api.bridgeReady = startBridge(api, { port: Number(config.bridgePort) || 0, host: config.bridgeHost ?? '127.0.0.1' });
+    api.bridgeReady.then((b) => { api.bridge = b; }).catch((e) => { api.bridgeError = String(e?.message ?? e); });
+  }
+  return api;
+}
+
+// cordis 注入声明：本插件不依赖任何必需服务（lfai / tools 均按可选守卫读取），
+// 空声明让 dsh/cordis 加载器正常识别 module namespace 的 apply。
+export const inject = [];
+
+// 分级标记登记表（供测试/文档对账，见 docs/feature-tiers.md）。
+export { FEATURE_SPECS, feature, validateSpecs };
+// 注：不导出 default——dsh/cordis 加载器对 file:// 模块取 module namespace 才能识别 export const inject。

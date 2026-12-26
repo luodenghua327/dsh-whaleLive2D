@@ -1,0 +1,12 @@
+# DSH 组合包层（由 package.json 的 dsh.bundle.patch 引用）。
+# 安装后 DSH 会插入下面这一行；行 id 与包名一致，name 按包名解析。
+# 需要本机控制桥（GET /api/state、GET /api/events、POST /api/invoke、/demo/）时，
+# 不要改本文件：在你自己 profile 的 cordis.patch.yml 中按 id 覆盖 config 即可：
+#   - id: lfai-whale-live2d
+#     name: lfai-whale-live2d
+#     config: { bridgePort: 8765 }
+# 桥默认关闭（bridgePort 未设 / null / false 均不启动）。
+- insert:
+    - id: lfai-whale-live2d
+      name: lfai-whale-live2d
+      config: {}

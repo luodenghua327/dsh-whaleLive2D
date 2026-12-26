@@ -1,0 +1,182 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as mod from '../src/index.mjs';
+import { apply, createWhaleLive2d, SERVICE_NAME, TOOL_NAME, FEATURE_SPECS, feature, validateSpecs } from '../src/index.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+const silent = { info() {}, warn() {}, error() {}, debug() {} };
+
+/** 模拟 dsh/cordis fiber ctx：读取未 inject 的服务抛 cannot get property；set 抛 cannot set property。 */
+function makeDshCtx(services = {}) {
+  const provided = {};
+  let toolsDefs;
+  const toolsSvc = {
+    register(def) {
+      // 按 dsh ToolsService.register 的最小约束校验
+      assert.equal(typeof def.name, 'string');
+      assert.equal(typeof def.description, 'string');
+      assert.ok(def.parameters && typeof def.parameters === 'object', 'parameters 应为 JSON Schema 对象');
+      assert.equal(def.parameters.type, 'object');
+      assert.ok(Array.isArray(def.parameters.required) && def.parameters.required.includes('method'));
+      assert.ok(def.output && typeof def.output === 'object', '必须声明 output');
+      assert.ok(def.output.schema && typeof def.output.schema === 'object', 'output.schema 应为对象');
+      assert.equal(typeof def.output.render, 'function', 'output.render 必须是函数');
+      assert.equal(typeof def.execute, 'function', 'execute 必须是函数');
+      toolsDefs.set(def.name, def);
+      return () => toolsDefs.delete(def.name);
+    },
+  };
+  toolsDefs = new Map();
+  const store = { tools: toolsSvc, ...services };
+  const base = {
+    provide(name, value) { provided[name] = value; },
+    reflect: { get: (name) => store[name] },
+    logger: silent,
+  };
+  const proxy = new Proxy(base, {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      // fiber ctx：只有本插件 provide 过的服务可直接读；未 inject 的服务（tools / lfai）读取抛错。
+      if (prop in provided) return provided[prop];
+      throw new Error(`cannot get property "${String(prop)}" without inject`);
+    },
+    set(_target, prop) {
+      throw new Error(`cannot set property "${String(prop)}" without provide`);
+    },
+  });
+  return { ctx: proxy, provided, toolsDefs };
+}
+
+test('D1 模块命名空间：dsh/cordis 兼容形态（命名 apply + inject，无 default 导出）', () => {
+  assert.equal(typeof mod.apply, 'function');
+  assert.ok(Array.isArray(mod.inject));
+  assert.deepEqual(mod.inject, []);
+  assert.equal(Object.prototype.hasOwnProperty.call(mod, 'default'), false, '不应导出 default（会遮蔽命名 inject）');
+  assert.equal(typeof mod.createWhaleLive2d, 'function');
+  assert.equal(mod.SERVICE_NAME, 'whaleLive2d');
+});
+
+test('D2 真 dsh fiber ctx：provide 先行、可选服务守卫、注册 dsh ToolDefinition 并真实调用', async () => {
+  const { ctx, provided, toolsDefs } = makeDshCtx();
+  // apply 前读取 ctx.tools 会抛 cannot get property（模拟 fiber ctx）
+  assert.throws(() => ctx.tools, /without inject/);
+  const api = apply(ctx, { enabled: true });
+  assert.equal(provided[SERVICE_NAME], api, '应 provide whaleLive2d 服务');
+  assert.equal(ctx[SERVICE_NAME], api, 'provide 后应可读 ctx.whaleLive2d');
+  assert.equal(api.toolRegisterError, undefined, `不应有工具登记错误：${api.toolRegisterError}`);
+  assert.equal(toolsDefs.size, 1);
+  const def = toolsDefs.get(TOOL_NAME);
+  assert.ok(def, '应经 ctx.tools.register 登记指令');
+  assert.equal(def.risk, 'low');
+  assert.equal(def.parameters.additionalProperties, false);
+  assert.deepEqual(Object.keys(def.parameters.properties).sort(), ['args', 'method']);
+  // execute 调控制 API
+  const r1 = await def.execute({ method: 'setExpression', args: { name: 'happy' } }, {});
+  assert.equal(r1.expression, 'happy');
+  const r2 = await def.execute({ method: 'getState' }, {});
+  assert.equal(r2.view, 'front');
+  assert.equal(r2.feature.id, 'WHALE-LIVE2D');
+  // output.render 返回 ContentBlock[]
+  const blocks = def.output.render({ method: 'getState' }, r2);
+  assert.ok(Array.isArray(blocks) && blocks.length === 1 && blocks[0].type === 'text');
+  assert.equal(JSON.parse(blocks[0].text).expression, 'happy');
+  // 错误方法应抛带 code 的错误
+  await assert.rejects(() => def.execute({ method: 'nope' }, {}), (e) => e.code === 'unknown_method');
+  // 工具 disposer 可用
+  api.unregisterTool();
+  assert.equal(toolsDefs.size, 0);
+});
+
+test('D3 旧 lfai mock ctx（ctx.lfai.tools）与 plain ctx.tools 仍可用，不破坏原 lfai 模式', () => {
+  const provided = {};
+  const registered = [];
+  const mockCtx = { provide: (k, v) => { provided[k] = v; }, lfai: { tools: { register: (t) => { registered.push(t); return () => {}; } } } };
+  const api = apply(mockCtx, {});
+  assert.equal(provided[SERVICE_NAME], api);
+  assert.equal(registered[0].name, TOOL_NAME);
+  assert.equal(registered[0].risk, 'low');
+  assert.equal(typeof registered[0].execute, 'function');
+  // plain ctx.tools（无 provide 的旧宿主）
+  const registered2 = [];
+  const plain = { tools: { register: (t) => { registered2.push(t); return () => {}; } } };
+  const api2 = apply(plain, {});
+  assert.equal(plain[SERVICE_NAME], api2, '无 provide 时回退直接赋值 ctx.whaleLive2d');
+  assert.equal(registered2[0].name, TOOL_NAME);
+  // enabled=false 不挂载
+  assert.equal(apply(plain, { enabled: false }), undefined);
+  // 没有 tools 服务时不报错，服务照常提供
+  const bare = {};
+  const api3 = apply(bare, {});
+  assert.equal(bare[SERVICE_NAME], api3);
+  assert.equal(api3.toolRegisterError, undefined);
+});
+
+test('D4 bridgePort 默认关闭；显式数字端口才启动本机控制桥，状态回执带分级标记', async () => {
+  const { ctx } = makeDshCtx();
+  const off = apply(ctx, {});
+  assert.equal(off.bridge, undefined);
+  assert.equal(off.bridgeReady, undefined, '默认不应启动控制桥');
+  assert.equal(apply(ctx, { bridgePort: null }).bridgeReady, undefined);
+  assert.equal(apply(ctx, { bridgePort: false }).bridgeReady, undefined);
+
+  const onCtx = {};
+  const api = apply(onCtx, { bridgePort: 0, bridgeHost: '127.0.0.1' });
+  assert.ok(api.bridgeReady && typeof api.bridgeReady.then === 'function', '显式端口才启动');
+  const b = await api.bridgeReady;
+  try {
+    assert.ok(b.port > 0);
+    const st = await (await fetch(`${b.url}api/state`)).json();
+    assert.equal(st.feature.id, 'WHALE-LIVE2D');
+    assert.equal(st.feature.enabled, true);
+    assert.equal(api.getFeature().bridgeEnabled, true);
+    const inv = await (await fetch(`${b.url}api/invoke`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ method: 'setView', args: { name: 'turn_back' } }),
+    })).json();
+    assert.equal(inv.ok, true);
+    assert.equal(inv.result.view, 'turn_back');
+  } finally {
+    b.close();
+  }
+});
+
+test('D5 统一分级标记（可选档）：固定五字段 + 不变式 + 默认关/实际 enabled 如实置位', () => {
+  assert.equal(validateSpecs(), true);
+  const spec = FEATURE_SPECS['WHALE-LIVE2D'];
+  assert.deepEqual(spec, { tier: 'optional', optional: true, defaultEnabled: false });
+  const f = feature('WHALE-LIVE2D', true);
+  assert.deepEqual(Object.keys(f), ['id', 'tier', 'optional', 'defaultEnabled', 'enabled']);
+  assert.deepEqual(f, { id: 'WHALE-LIVE2D', tier: 'optional', optional: true, defaultEnabled: false, enabled: true });
+  const api = createWhaleLive2d();
+  const st = api.getState();
+  assert.deepEqual(st.feature, { id: 'WHALE-LIVE2D', tier: 'optional', optional: true, defaultEnabled: false, enabled: true });
+  assert.equal(api.getFeature().bridgeEnabled, false);
+  assert.throws(() => feature('NOPE', true), /unknown feature id/);
+});
+
+test('D6 许可口径：MIT（LICENSE / LICENSE-ASSETS / package.json / README），保留非官方声明与 AI 生成自述', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.license, 'MIT');
+  const lic = readFileSync(join(ROOT, 'LICENSE'), 'utf8');
+  assert.match(lic, /^MIT License/);
+  assert.match(lic, /lfai-whale-live2d contributors/);
+  const assets = readFileSync(join(ROOT, 'LICENSE-ASSETS.md'), 'utf8');
+  assert.match(assets, /MIT/);
+  assert.match(assets, /非官方/);
+  assert.match(assets, /DeepSeek 官方无关/);
+  assert.match(assets, /AI/);
+  assert.match(assets, /不构成法律结论/);
+  assert.doesNotMatch(assets, /仅限\*\*非商业\*\*/);
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  assert.match(readme, /MIT License/);
+  assert.match(readme, /非官方/);
+  assert.doesNotMatch(readme, /仅限本地非商业使用/);
+  const decl = JSON.parse(readFileSync(join(ROOT, 'lfai.plugin.json'), 'utf8'));
+  assert.equal(decl.license, 'MIT');
+  assert.equal(decl.config.bridgePort, null, '声明文件 bridgePort 默认关闭');
+  assert.ok(existsSync(join(ROOT, 'demo', 'page-drag.mjs')));
+});

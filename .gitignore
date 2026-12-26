@@ -1,0 +1,9 @@
+# dependencies (the Electron overlay is installed on demand, not committed)
+node_modules/
+desktop/node_modules/
+
+# local build artifacts
+*.tgz
+*.log
+.DS_Store
+Thumbs.db

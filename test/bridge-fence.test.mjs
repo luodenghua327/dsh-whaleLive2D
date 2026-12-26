@@ -1,0 +1,108 @@
+// F1–F9：控制桥安全栅栏（Host 回环、跨站 Origin 拒绝、Origin: null 只读、同源/无 Origin 放行）。
+// 背景：控制桥只用于本机，默认关闭；开启后必须挡住“浏览器里的任意网页 / 沙箱 iframe”对
+// POST /api/invoke 的调用，同时不破坏 demo 页（同源）、desktop/pet.html（file:// → Origin: null
+// 的 GET /api/events）、MCP / curl（不带 Origin）以及 Node 测试。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import { startBridge } from '../src/index.mjs';
+
+const calls = [];
+const api = {
+  getState: () => ({ expression: 'neutral', view: 'front' }),
+  invoke: (method, args) => { calls.push({ method, args }); return { method, args }; },
+  onChange: () => () => {},
+};
+
+function raw(port, { method = 'GET', path = '/api/state', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request({
+      host: '127.0.0.1', port, method, path,
+      headers: { host: `127.0.0.1:${port}`, ...headers },
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: text }));
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+const invokeBody = JSON.stringify({ method: 'set_expression', args: { name: 'happy' } });
+
+async function withBridge(fn) {
+  const bridge = await startBridge(api, { port: 0 });
+  try { return await fn(bridge.port); } finally { bridge.close(); }
+}
+
+test('F1 无 Origin 的 GET /api/state 照常放行（MCP/curl/测试）', () => withBridge(async (port) => {
+  const r = await raw(port);
+  assert.equal(r.status, 200);
+  assert.equal(JSON.parse(r.body).expression, 'neutral');
+}));
+
+test('F2 无 Origin 的 POST /api/invoke 照常执行', () => withBridge(async (port) => {
+  const before = calls.length;
+  const r = await raw(port, { method: 'POST', path: '/api/invoke', headers: { 'content-type': 'application/json' }, body: invokeBody });
+  assert.equal(r.status, 200);
+  assert.equal(JSON.parse(r.body).ok, true);
+  assert.equal(calls.length, before + 1);
+}));
+
+test('F3 同源 POST /api/invoke 放行并回显 Origin', () => withBridge(async (port) => {
+  const origin = `http://127.0.0.1:${port}`;
+  const r = await raw(port, { method: 'POST', path: '/api/invoke', headers: { 'content-type': 'application/json', origin }, body: invokeBody });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['access-control-allow-origin'], origin);
+  assert.match(String(r.headers.vary || ''), /Origin/);
+}));
+
+test('F4 跨站 Origin 的 GET /api/state 被拒绝（403 forbidden_origin）', () => withBridge(async (port) => {
+  const r = await raw(port, { headers: { origin: 'https://evil.example' } });
+  assert.equal(r.status, 403);
+  assert.equal(JSON.parse(r.body).error.code, 'forbidden_origin');
+}));
+
+test('F5 跨站 Origin 的 POST /api/invoke 被拒绝且不执行', () => withBridge(async (port) => {
+  const before = calls.length;
+  const r = await raw(port, { method: 'POST', path: '/api/invoke', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: invokeBody });
+  assert.equal(r.status, 403);
+  assert.equal(JSON.parse(r.body).error.code, 'forbidden_origin');
+  assert.equal(calls.length, before);
+}));
+
+test('F6 Origin: null 的 GET /api/state 放行（桌面 file:// SSE 读状态）', () => withBridge(async (port) => {
+  const r = await raw(port, { headers: { origin: 'null' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['access-control-allow-origin'], '*');
+  assert.equal(JSON.parse(r.body).expression, 'neutral');
+}));
+
+test('F7 Origin: null 的 POST /api/invoke 被拒绝（沙箱 iframe / 本机任意网页）', () => withBridge(async (port) => {
+  const before = calls.length;
+  const r = await raw(port, { method: 'POST', path: '/api/invoke', headers: { 'content-type': 'application/json', origin: 'null' }, body: invokeBody });
+  assert.equal(r.status, 403);
+  assert.equal(JSON.parse(r.body).error.code, 'forbidden_origin');
+  assert.equal(calls.length, before);
+}));
+
+test('F8 非回环 Host 被拒绝（防 DNS rebinding），localhost 放行', () => withBridge(async (port) => {
+  const bad = await raw(port, { headers: { host: `evil.example:${port}` } });
+  assert.equal(bad.status, 403);
+  assert.equal(JSON.parse(bad.body).error.code, 'forbidden_host');
+  const ok = await raw(port, { headers: { host: `localhost:${port}` } });
+  assert.equal(ok.status, 200);
+}));
+
+test('F9 OPTIONS 预检：同源 204，跨站 403，非回环 Host 403', () => withBridge(async (port) => {
+  const same = await raw(port, { method: 'OPTIONS', headers: { origin: `http://127.0.0.1:${port}`, 'access-control-request-method': 'POST' } });
+  assert.equal(same.status, 204);
+  assert.equal(same.headers['access-control-allow-origin'], `http://127.0.0.1:${port}`);
+  const cross = await raw(port, { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' } });
+  assert.equal(cross.status, 403);
+  const badHost = await raw(port, { method: 'OPTIONS', headers: { host: `evil.example:${port}` } });
+  assert.equal(badHost.status, 403);
+}));

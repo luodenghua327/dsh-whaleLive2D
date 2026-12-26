@@ -1,0 +1,435 @@
+# DeepSeek 鲸鱼娘 Q 版分层木偶 · 0.1.8
+
+插件基于用户提供的鲸鱼娘 v6 同人素材，可在本机预览分层呼吸、检查补画、编辑单图动作，或从插件接口控制角色。
+
+正面木偶使用 WebGL 2 和 Canvas 2D，独立运行，无需 Cubism Editor 或 SDK。包内无 `.moc3` 及 `.model3.json`。本插件为非官方社区同人作品（与 DeepSeek 官方无关），代码与素材均按 MIT License 开源，详见 [LICENSE](LICENSE) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
+
+## 0.1.8 桌面右键菜单单次播放
+
+右键选择「姿态动画」中的预设后只播放一遍，随后恢复之前的视角、表情和待机状态。再次选择可以重播。网页动画室和 MCP 仍按各自的循环选项播放。
+
+## 0.1.7 桌面瞬时旋转
+
+Windows 悬浮窗现在先按新角度计算头部边界，再一次调整位置和大小。切换时用同一个透明缓冲层显示前后两幅完整画面，避免旧画面被新窗口裁断。仍绕头部旋转，复位后回到原有位置和尺寸。连续发送指令时会合并尚未显示的中间目标。详见 [桌面组件说明](desktop/README.md)。
+
+## 0.1.6 点头部，全身回弹
+
+双击 [待机与补画.html](demo/待机与补画.html)，用鼠标左键点鲸鱼娘的头发顶部或脸。她会以脚底为支点，全身一起压扁、略微撑宽，再向上轻弹一次。动作约 0.29 秒，连点时从当前形状继续，松开或移出画面都能自动恢复。点身体、尾巴或透明处不会触发。
+
+![点头部后全身压下、回弹和恢复的四帧](demo/screenshots/14_head_press.png)
+
+主页面的 11 个视角和单图播放都支持点击，原有姿态、表情、呼吸、播放进度和暂停状态保持不变。独立预览的并排对比会同时展示两侧的反应。单层检查及新版隐藏头部时不触发该角色的点击。姿态动画室保留拖动编辑操作。
+
+按下时用 68 毫秒将全身高度压到 88%，再用 220 毫秒回弹。通常宽度增至 105%，俯仰视角和高幅度摆尾时会减少横向扩张，防止尾尖超出画面。交互仅影响当前页面的绘制，不写入动作文件。时间和点击范围见 `runtime/head-press.mjs`。
+
+头部按压的动作与手感参考自 [dsh-whale-widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)（MIT），参数与出处说明见 [致谢与出处](#致谢与出处)。
+
+## 0.1.5 正面待机与美术补画
+
+**双击 [待机与补画.html](demo/待机与补画.html)** 即可离线预览。默认正面会自动呼吸，18 秒内有 4 次略有差别的起伏、5 次眨眼。肩胸先抬起，手腕、袖口和发梢稍晚跟上。脚底保持原位，只有跳跃等主动动作会带动脚底。可以边播放边切换表情、转头、点头或挥手。
+
+1. 点 **并排对比**，左边为原分层，右边为补画后。两侧共用眨眼时刻、表情与动作指令。点 **头发** 看发根、发梢与刘海投影，点 **手和袖口** 看手掌、袖口及胸针。
+2. 点 **移开刘海** 或 **查看脸底** 检查额头和眼眶下的肤色。点 **移开双手** 看袖口，点 **移开双袖** 看肩带、领口和上衣，点 **移开围裙** 看裙褶。**查看后发** 会临时隐藏前发、脸和装饰。并排时只移开右边的遮挡物。
+3. **单层查看** 可选 23 张补画贴图。单层的 **保存原图层** 提供未变形的透明 PNG，原点和尺寸见下拉框下方。组合模式的 **保存透明图** 保存当前取景，背景不进图。按 **显示全部** 恢复遮挡，按 **复位** 恢复默认并继续播放。
+4. 拖动时间条可暂停在一帧，速度可降到 ¼ 倍。呼吸幅度设为 0 会停住自主摆动，自动眨眼和说话有各自的开关。发梢、手腕和尾鳍可分别调到 0–150%，0 表示关闭该部位额外的摆动，仍保留身体带动和手动动作。
+
+![原分层与补画后的待机对比](demo/screenshots/12_idle_compare.png)
+
+正面默认优先用 WebGL 2 对各个部件做局部网格形变。设备不支持或图形上下文丢失时，自动用 Canvas 2D 对同一套补画做逐层变换，弯曲细节会减少。补画素材缺失时，插件主页面会退回原分层。独立的补画检查页会提示素材不完整。
+
+补画依据已有轮廓、阴影和颜色推绘。详情见 [素材清单与分层稿导出方法](ASSETS.md) 和 [12 个表情](demo/screenshots/11_idle_expressions.png)。这套分层仅用于正面木偶。其余 10 个视角仍为整图。播放下方单图动作时，包括正面在内，每一帧仍只使用所选的那张图。
+
+```js
+// whale 为 createWhaleLive2d() 的返回值。默认已开启正面待机。
+whale.setIdle(true);
+whale.setParams({ breath: 0.85, hairSway: 1.2, handSway: 0.8, tailSway: 1 });
+```
+
+修改贴图、模型、待机页面或渲染器后，用 `npm run build:idle` 重建离线预览。启动 `npm run demo` 后，`/demo/idle.html` 使用本地源文件，主页面可用 `/?rig=classic` 对照原分层。
+
+## 0.1.4 单图姿态动画
+
+**解压后双击 [姿态动画室.html](demo/姿态动画室.html)**。11 张姿态图和动作设置都装在这一个文件里。可以单独复制到本机其他目录，用最新版 Edge 或 Chrome 离线打开，无需安装软件或启动服务。
+
+### 先看一段完整动作
+
+点 **串联动作 → 载入六连演示**，再点 **预览** 放大观看。空格或点击放大的画面可以暂停、继续，按 Esc 回到编辑器。[六连演示 JSON](demo/sequences/showcase.json) 含 84 个关键帧，时间轴长 18.385 秒。载入演示会替换当前动作，可撤销。
+
+| 播放顺序 | 预设 | 适合观察的细节 |
+|---|---|---|
+| 1 | 探头问好 `hello` | 左右探身，低头蓄力，抬头靠近镜头 |
+| 2 | 蹦跳回身 `hop` | 先收身，再沿弧线跃起，回程从侧面转到背面 |
+| 3 | 原地转身 `pirouette` | 依次切换斜身、侧面、侧背和背面 |
+| 4 | 闪现捉迷藏 `flash` | 先缩小，到点瞬移到另一侧，再放大 |
+| 5 | 空中翻转 `tumble` | 腾空时顺时针翻转一周，落地后回位 |
+| 6 | 起伏漂游 `drift` | 沿缓弧上下移动，配合侧身与倾斜 |
+
+![姿态动画室界面](demo/screenshots/10_pose_studio.png)
+
+### 编排自己的动作
+
+1. 选中上方预设即可播放，也可点 **新建** 从一帧正面开始。点击帧卡片选帧，双击更换姿态。用 **插入帧** 或 **复制帧** 在当前帧后面加一帧。拖动卡片或点前移、后移调整顺序。
+2. 拖动舞台上的角色调整位置。滚轮缩放，Shift 加滚轮旋转。右侧也可以直接输入精确值。打开 **轨迹** 可以看到移动路径，橙色虚线标记瞬移或整帧跳切。手机上的帧属性在时间轴下方。
+3. 设定当前帧的时长。要每 120 毫秒换一次图，就填入 `120` 再点 **统一帧长**。也可以让蓄力、起跳、落地各有不同的停留时间。倍速作用于整段动作，时间轴显示原始时长。
+4. 选择从本帧到下一帧的过渡方式。**位置瞬移** 会让位置在换图时跳到下一点，缩放和角度仍会逐渐变化。**定住后切换** 会让位置、大小、角度和图片一起在边界切换。做单图连续运动时，让连续两帧使用同一张图，给后一帧设置不同的位置或角度。
+5. **串联动作** 可在末尾追加预设，或用 **追加动作文件** 接上自己保存的 JSON。保留各帧的时长和变换，整段沿用当前的倍速和循环开关。串联时对齐等价角度，避免在空翻之后多转一圈。顶部 **导入** 会整体替换当前动作。
+6. 空格播放或暂停，左右方向键逐帧查看，Delete 删除帧。Ctrl+Z 撤销，Ctrl+Shift+Z 重做，Ctrl+S 保存动作文件。浏览器允许时会在本机保存最近一份草稿。更换浏览器、移动 HTML 或清理浏览数据前，请导出 JSON 备份。
+
+### 导出和回放
+
+- **动作文件 JSON** 保存关键帧与播放设置，使用已有姿态 ID，不包含图片和舞台背景。可以回到动画室继续编辑，也可以在原插件演示页点 **播放动作文件 · JSON**。导入上限为 1 MB。
+- **当前画面 PNG** 保存 1600 × 1000 画面，不含轨迹和辅助线。选棋盘格背景可以得到透明图。
+- **录制一遍** 按当前倍速从头录制一遍无声视频。请将页面保持在前台，切到后台会取消录制。支持录制的浏览器会按可用格式保存 WebM 或 MP4。透明背景录制时使用白底。实时录制受浏览器帧率影响。
+- 插件页面点 **返回木偶** 可恢复原来的分层表情和口型。在单图动作中，连正面也使用 `assets/views/front.png`。每个时刻只绘制一张完整姿态图，图片和镜像在换帧时切换。两张图之间只对整体位置、角度和缩放做连续变换，原图中的五官与四肢保持原样。
+
+### 关键帧参数
+
+每个动作有 1–240 个关键帧。每帧的数值表示该帧起点，时长决定何时换到下一张图。单次播放在末帧停住，循环播放由末帧衔接首帧。自定义动作默认单次播放，六个预设默认循环。
+
+| 参数 | 含义 |
+|---|---|
+| `view` | 必填，取自 `listViews()` 的姿态 ID |
+| `duration` | 16–60000 的整数，单位为毫秒，省略时为 350 |
+| `x`、`y` | 以舞台中心为原点，按宽度、高度的百分比偏移，均为 −150 到 150，向右和向下为正 |
+| `scale` | 0.05–5 倍，默认 1 |
+| `rotation` | −3600° 到 3600°，顺时针为正。显式关键帧 0° → 360° 会转满一圈，0° → −720° 会反转两圈。循环末帧自动接回首帧时取就近角度 |
+| `arc` | −100 到 100，按舞台高度百分比计算。正值上抛，负值下弯，瞬移时忽略 |
+| `ease` | `smooth` 平滑、`linear` 匀速、`in` 加速、`out` 减速、`step` 定住后切换 |
+| `teleport`、`flip` | 分别控制到下一帧的位置瞬移和本帧的水平镜像，默认均为 false |
+| `speed`、`loop` | 整段动作的倍速（0.1–4）和循环开关，放在 `frames` 数组外 |
+
+以下动作从左边起跳，落在右边，再瞬移回中央。可以直接导入随包的 [跳过去再闪回](demo/sequences/jump-flash.json)，也可以把下面的内容保存为 JSON。
+
+```json
+{
+  "name": "跳过去再闪回",
+  "loop": true,
+  "speed": 1,
+  "frames": [
+    { "view": "front", "duration": 320, "x": -18, "y": 4, "scale": 0.9 },
+    { "view": "angle_look_down", "duration": 150, "x": -18, "y": 7, "scale": 0.8, "rotation": -6 },
+    { "view": "turn_side_right", "duration": 530, "x": -18, "y": 4, "scale": 0.9, "rotation": 10, "arc": 13, "ease": "linear" },
+    { "view": "turn_three_quarter_right", "duration": 180, "x": 18, "y": 4, "scale": 0.9, "rotation": -5 },
+    { "view": "front", "duration": 350, "x": 18, "y": 4, "scale": 0.9, "teleport": true },
+    { "view": "front", "duration": 650, "x": 0, "y": 4, "scale": 0.78 }
+  ]
+}
+```
+
+### 在插件里调用
+
+```js
+import { readFileSync } from 'node:fs';
+import { createWhaleLive2d } from './src/index.mjs';
+
+const whale = createWhaleLive2d();
+whale.playSequence({ preset: 'hop', speed: 1.25, loop: true });
+whale.pauseSequence();
+whale.seekSequence(680);   // 时间轴上的毫秒位置
+whale.resumeSequence();
+whale.stopSequence();
+
+const clip = JSON.parse(readFileSync('./demo/sequences/showcase.json', 'utf8'));
+whale.playSequence(clip);
+```
+
+插件服务的 `getState().sequence` 提供 `position`、`duration`、`playing`、`sample` 和 `clip`。用 `sample.view` 读取正在展示的图片。停止序列、手动切换视角、启动木偶动作或复位都会退出序列。MCP 可调用 `whale_play_sequence` 并传入 `{"preset":"flash","loop":false}` 或完整的动作 JSON。暂停、继续等操作通过 `whale_invoke` 调用，例如 `{"method":"seekSequence","args":{"ms":680}}`。
+
+修改姿态、锚点、预设、示例、时间轴或编辑器源码后，在插件目录运行 `npm run build:studio` 更新独立 HTML。用 `npm run demo` 启动服务后，可访问 `/demo/studio.html?preset=tumble&play=1`。原演示页的 `/?sequence=flash&ms=720` 会停在动作的第 720 毫秒。
+
+## 原分层、表情与视角的制作记录
+
+| 类别 | 内容 | 标记 |
+|---|---|---|
+| 素材补全 | 嘴从 Face 中分离（Face_Base + Mouth_Omega），嘴可以单独替换和开合 | 补全 |
+| 素材补全 | 眼睛从脸中分离（Face_NoEyes + Eyes_Open + Eyes_Iris + Eyes_Orbit + Face_Bangs）。常态、表情眼眶和虹膜分开，刘海画在眼睛之上 | 补全 |
+| 素材补全 | 默认睫毛按画面左右各一层。闭眼和开心只画闭眼线，单眼眨眼保留睁开侧的眼眶与睫毛 | 补全 |
+| 素材补全 | 难过、生气、困倦和半眨眼使用独立的眼珠及眼眶图层，高光随眼珠移动，固定眼眶不会重复叠线 | 补全 |
+| 素材补全 | 左右袖子拆成独立图层，并补上袖子底下的补色层，袖子摆动时不露空洞 | 补全 |
+| 素材补全 | 清除 Fin_L 上多余的蓝色碎片 | 补全 |
+| 新增表情 | 开心、微笑、惊讶、难过、生气、害羞、困倦、眨眼俏皮、困扰（共 9 个）；加上原有的默认、闭眼、说话，共 12 个 | 新增 |
+| 视角一：大角度面对屏幕 | 仰头向上看、低头向下看、身体向左转仍面向屏幕、身体向右转仍面向屏幕（共 4 个） | 新增 |
+| 视角二：整体转身 | 左前四分之三、右前四分之三、左侧、右侧、后四分之三、背面（共 6 个；正面用原有分层木偶） | 新增 |
+
+每个素材文件的来源见 [ASSETS.md](ASSETS.md)。演示页里标红“新”的按钮就是新增素材。
+
+**普通木偶模式的视角限制**　 正面是分层木偶，有待机、眨眼、视线、头发、鱼鳍、尾巴等动作。大角度和转身视角是整张静态 PNG（只有轻微的呼吸起伏），这些视角下不能切换表情、眨眼或张嘴。转身动作 `spin` 会依次切换转身视角，模拟转一圈。
+
+## 0.1.3 眼部绘制
+
+正面用独立的眼白、蓝色虹膜、眼眶和左右睫毛组成常态眼睛。切换为难过、生气或困倦时，整组替换为配套的眼型和虹膜。难过使用较低的双高光，生气使用较小的斜高光。上睫毛主体约 16–19 像素，侧边与下眼眶约 10–11 像素，均按原画尺寸计算。原始 Eyes.png 保留作对照。
+
+沿用默认睁眼的表情支持自动眨眼和 eyeOpen 控制。眨眼经过三档半睁眼型，闭合量超过 0.55 后只显示闭眼线。其他表情优先使用指定眼型。眼睛始终画在刘海下方。详见 [眼部制作说明](ASSETS.md)。
+
+## 目录
+
+```text
+whale-live2d-plugin/
+  package.json          lfai 插件清单（type: module，main: src/index.mjs）
+  lfai.plugin.json      lfai 声明文件（plugin-templates.md 中的建议项，可忽略）
+  src/index.mjs         插件入口 apply(ctx, config)；服务 whaleLive2d；本机控制桥
+  src/pose-sequence.mjs    单图姿态时间轴、变换和绘制
+  src/controller.mjs    控制核心 WhaleController（AI API 与 MCP 共用）
+  runtime/model.json    图层、锚点、表情、视角、动作定义
+  runtime/whale-puppet.mjs  浏览器端分层木偶渲染器
+  runtime/idle-pose.mjs     正面呼吸、眨眼与各部件的变换
+  runtime/idle-rig.mjs      WebGL 2 网格与 Canvas 2D 兼容绘制
+  runtime/head-press.mjs    头部点击判定、全身挤压与回弹
+  demo/待机与补画.html   独立预览与图层检查
+  scripts/build-idle.mjs    离线待机页生成脚本
+  mcp/server.mjs        MCP 兜底服务（stdio，零依赖）
+  demo/index.html       本地演示页（网页容器，支持拖动角色自由移动）
+  demo/page-drag.mjs    网页容器内拖动移动与头部边界约束（纯函数可单测）
+  desktop/              Windows 桌面透明置顶悬浮窗（Electron 可选组件：main.mjs / stage.mjs / rotation-buffer.mjs / pet.html / preload.cjs / start.cmd）
+  demo/姿态动画室.html   双击即可使用的独立编辑器
+  demo/studio.*         编辑器页面、样式与逻辑
+  demo/sequences/       可导入的动作文件
+  scripts/build-studio.mjs  离线编辑器生成脚本
+  demo/screenshots/     演示截图
+  scripts/serve-demo.mjs 启动演示与控制桥
+  assets/idle|layers|expr|views  补画、原分层、表情和整图
+  test/                 测试
+  tools/                素材制作脚本（追溯用）
+  ASSETS.md             素材来源清单
+  LICENSE                MIT 许可全文
+  LICENSE-ASSETS.md     素材来源自述与 MIT 授权说明
+  cordis.patch.yml      DSH 组合包层（package.json 的 dsh.bundle.patch 引用）
+  locale/               DSH 展示元信息（en/zh：标题、描述、详情页路径）
+  docs/                 DSH 详情页图（preview.svg）与 DETAIL 文档
+  PROVENANCE.md         代码/素材来源、致谢与 takedown 说明
+```
+
+## 在 DSH 中安装（推荐）
+
+**要求**：DSH `0.2.2-rc.5` 实测（`package.json` 声明 `engines.dsh: ">=0.2.2-rc.5"`；0.3 / 0.4 未实测）。插件本体零 npm 依赖、无构建脚本，从 GitHub 直装不需要允许构建脚本（allowBuilds）。
+
+**方式 A（DSH Desktop / Web 界面）**：插件页 → **添加插件** → **安装第三方插件** → 填 `github:luodenghua327/dsh-whaleLive2D`（或 `https://github.com/luodenghua327/dsh-whaleLive2D`）→ 安装 → 启用；安装/启用后重启 DSH 或按页面提示激活。
+
+**方式 B（CLI）**：
+
+```sh
+dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D
+dsh --profile <profile> --dump-config     # 应看到 "# == lfai-whale-live2d" 这一层
+```
+
+`<profile>` 换成你的 profile（例如 `web`；桌面版通常是 `desktop`）。撤销：`dsh plugin --profile <profile> remove lfai-whale-live2d`（同时移除依赖与层）。
+
+**方式 C（本地目录 / 离线）**：`dsh plugin --profile <profile> add <本目录绝对路径>`（以 link 方式装本目录），或按“其他宿主”一节把目录放进宿主插件目录。
+
+**启用后得到什么**
+- AI 工具 `lfai-whale-live2d__invoke`：`{method, args}`，可切表情、视角（大角度/转身）、嘴型、视线、动作、整体位移/旋转、播放姿态序列（方法表见 [AI 控制 API](#ai-控制-api)）。
+- 服务 `ctx.whaleLive2d`（cordis `provide`；`getState()` 里的 `toolRegistered` 可自查工具是否登记成功）。
+- **不注入 DSH 网页界面**：聊天页里不会出现鲸鱼娘。角色显示走任一方式：
+  1. 离线演示页：`npm run demo` → 打开 `http://127.0.0.1:8765/`（零依赖，Node ≥18）；或直接双击 `demo/待机与补画.html`、`demo/姿态动画室.html`（两个离线单文件随仓库提供）。
+  2. Windows 桌面透明置顶悬浮窗：`desktop/start.cmd`（或 `npm --prefix desktop start`；可选组件，首次需联网安装 Electron，约 370 MB，仅 Windows）。默认连 `http://127.0.0.1:8765` 的本机控制桥，可用 `--bridge <url>` / `--no-bridge` 调整；需先开桥（见下一条）才有 AI 同步。
+  3. 打开本机控制桥（默认关闭；`GET /api/state`、`GET /api/events`、`POST /api/invoke`、`/demo/`）：在你 profile 的 `cordis.patch.yml` 里按 id 覆盖本插件行的 `config`（**不要改本仓库的 `cordis.patch.yml`**）：
+     ```yaml
+     - id: lfai-whale-live2d
+       name: lfai-whale-live2d
+       config: { bridgePort: 8765 }
+     ```
+     桥只监听 `127.0.0.1`，默认拒绝浏览器跨站访问，见 [安全说明](#安全说明)。
+
+**卸载**：插件页停用/卸载，或 `dsh plugin --profile <profile> remove lfai-whale-live2d`。插件不写配置/用户数据；关闭后不再注册工具与服务。
+
+**局限（如实）**
+- 跨平台：工具、演示页、MCP 在 Windows / macOS / Linux 都可用（Node ≥18）；桌面悬浮窗仅 Windows（Electron）。
+- 没有 DSH 内嵌 UI / 侧栏入口；要在 DSH 页面里直接看到角色，目前请用独立演示页或桌面悬浮窗。
+- 头部按压为点按触发、自动回弹；不是“按住保持”（与参考的 dsh-whale-widget 不同，出处见 [致谢与出处](#致谢与出处)）。
+
+## 其他宿主 / 直接引用（lfai 等）
+
+需要时也可把本目录放入项目的插件目录（例如 `plugins/lfai-whale-live2d/`），按宿主的插件装载方式加载。插件核心零 npm 依赖；Windows 桌面悬浮窗为可选组件（见下文，需要 Electron，首次需联网安装一次）。
+
+```js
+import { apply } from './plugins/lfai-whale-live2d/src/index.mjs';
+// apply(ctx, { bridgePort: 8765 })  可选：打开本机控制桥和演示页
+const whale = ctx.whaleLive2d;       // 或 ctx.provide 注册的服务
+```
+
+`apply` 会把控制 API 以服务名 `whaleLive2d` 提供给宿主；宿主有工具登记接口（`ctx.tools` 或旧式 `ctx.lfai.tools`）时，还会登记低风险指令 `lfai-whale-live2d__invoke`（dsh ToolDefinition 形态：`parameters` + `output.schema` / `output.render` + `execute`）。装载时不启动外部进程、不写文件。`config.enabled === false` 时不加载；`config.bridgePort` 默认关闭（未设 / `null` / `false` 均不启动本机控制桥）。
+
+本插件按 dsh / cordis 兼容形态导出：只导出命名 `apply` 与 `export const inject = []`，不导出 `default`（dsh/cordis 对带 `default` 的模块会忽略命名 `export const inject`）；`lfai` / `tools` 服务均按可选注入守卫读取，不依赖任何必需服务，可被原版 dsh profile 或 lfai profile 直接挂载。插件分级标记为可选档：`feature` 回执固定五字段 `{ id: "WHALE-LIVE2D", tier: "optional", optional: true, defaultEnabled: false, enabled }`，`getState()` / `getFeature()` 均带该标记（`enabled` 如实反映当前配置是否启用）。
+
+## AI 控制 API
+
+所有方法都可以通过 `whale.invoke(method, args)` 调用，也可以直接调用同名方法。
+
+| 方法 | 参数 | 说明 |
+|---|---|---|
+| getState | — | 当前表情、视角、嘴型、参数、动作 |
+| listExpressions | — | 表情列表（含 origin：original / new） |
+| listViews | — | 视角列表（含 set：base / large_angle / turnaround，及 origin） |
+| listMotions / listMouths / listParams | — | 动作、嘴型、参数说明 |
+| setExpression | `{name}` | neutral, happy, smile, surprised, sad, angry, shy, sleepy, wink, troubled, blink, talk_open |
+| setView | `{name}` | front；大角度 angle_look_up, angle_look_down, angle_turn_left_face_viewer, angle_turn_right_face_viewer；转身 turn_three_quarter_left, turn_three_quarter_right, turn_side_left, turn_side_right, turn_back_three_quarter, turn_back |
+| setMouth | `{mouth}` | omega, closed, smile, frown, wavy, open_small, open_wide, grin, pout，或 auto；也可传 0–1 的数字 |
+| setParams | `{params}` 或直接给参数对象 | lookX, lookY, bodyX（-1..1），mouthOpen, eyeOpen, breath（0..1），hairSway, handSway, tailSway（0..1.5）。超出范围会夹取 |
+| lookAt | `{x, y}` | 设置视线 |
+| blink | — | 眨一下 |
+| setAutoBlink / setIdle / setTalking | `{enabled}` | 开关自动眨眼、待机动作、说话口型 |
+| playMotion | `{name}` | idle, nod, shake, wave, jump, spin |
+| listSequences | — | 列出六个预设的 ID、名称、帧数和原始时长 |
+| playSequence | {preset, speed?, loop?} 或完整动作对象 | 开始单图姿态动画 |
+| pauseSequence / resumeSequence | — | 暂停或继续，单次播放完毕后继续可重播 |
+| seekSequence | {ms} | 按毫秒定位到时间轴上的位置 |
+| stopSequence | — | 退出单图播放，恢复原视角 |
+| setTransform | `{x?, y?, rotation?}` | 整体图像实时位移/旋转：对整个画面做真实几何变换（CSS translate + rotate，不是切换视角）。x/y 为画布显示宽高百分比（-100..100，右/下为正），rotation 为顺时针角度（-360..360）；可只传部分字段。渲染时始终约束整张头部留在渲染范围内，身体/裙摆/尾巴允许超出被裁切 |
+| nudgeTransform | `{dx?, dy?, drotation?}` | 在当前整体位移/旋转上做相对增量调整，便于连续实时转动/移动 |
+| resetTransform | — | 把整体位移/旋转复位为 0（不影响表情/视角/动作） |
+| reset | — | 回到默认（同时清零整体位移/旋转） |
+
+设置整体变换后，`getState().transform` 返回当前 `{x, y, rotation}`；网页演示页与桌面悬浮窗都按该状态渲染。
+
+示例：
+
+```js
+whale.invoke('setExpression', { name: 'happy' });
+whale.invoke('setView', { name: 'angle_look_up' });      // 大角度面对屏幕
+whale.invoke('setView', { name: 'turn_back' });          // 整体转身：背面
+whale.invoke('playMotion', { name: 'spin' });            // 转身一周
+```
+
+参数错误会抛出带 `code` 的错误（如 `unknown_view`），并附上 `available` 可选项。
+
+### 本机控制桥（可选）
+
+`config.bridgePort` 设为端口号后，插件在 `127.0.0.1` 上提供：
+
+- `GET /api/state`：当前状态
+- `GET /api/events`：SSE 状态推送，演示页用它跟随 AI / MCP 的控制
+- `POST /api/invoke`：`{"method":"setView","args":{"name":"turn_side_left"}}`
+- `/` 或 `/demo/`：演示页
+
+## MCP 兜底
+
+宿主不能直接调用插件服务时，用独立进程的 MCP 服务（stdio，JSON-RPC 按行分隔）：
+
+```bash
+node mcp/server.mjs                                   # 独立状态
+node mcp/server.mjs --bridge http://127.0.0.1:8765     # 转发到插件控制桥，与插件和演示页共享状态
+```
+
+工具（共 10 个）：`whale_invoke(method, args)`、`whale_get_state()`、`whale_list()`、`whale_set_expression(name)`、`whale_set_view(name)`、`whale_play_motion(name)`、`whale_play_sequence({preset|frames, ...})`、`whale_set_transform({x?,y?,rotation?})`、`whale_nudge_transform({dx?,dy?,drotation?})`、`whale_reset_transform()`。`whale_list` 会返回表情、视角、木偶动作、单图动作预设与 `transform` 规格。`whale_set_transform` / `whale_nudge_transform` 的未知字段会报错，越界值夹取到 `TRANSFORM_SPEC` 范围。
+
+示例：聊天 AI 通过 MCP 做实时旋转与预制动画：
+
+```json
+// whale_set_transform: 整图顺时针旋转 90°并向右下移动
+{"x": 30, "y": 25, "rotation": 90}
+// whale_nudge_transform: 在当前位置继续转 45°
+{"drotation": 45}
+// whale_play_motion / whale_play_sequence: 播放预制动画
+{"name": "wave"}
+{"preset": "hop", "loop": true}
+```
+
+MCP 客户端配置示例：
+
+```json
+{ "mcpServers": { "whale-live2d": { "command": "node", "args": ["<插件目录>/mcp/server.mjs"] } } }
+```
+
+## 本地演示
+
+```bash
+npm run demo            # 或 node scripts/serve-demo.mjs 8765
+# 浏览器打开 http://127.0.0.1:8765/
+```
+
+演示页右侧可以切换表情、大角度视角、转身视角和动作，也可以拖动视线和嘴部滑块。页面默认连接控制桥，AI 或 MCP 改了状态，页面会跟着变。
+
+### 网页容器内拖动角色自由移动（以头部外接框为边界约束）
+
+主演示页（`demo/index.html`）的舞台（`#stage`）是网页容器。用鼠标左键 / 触屏按住角色拖动，角色会跟随指针自由移动；松手停在当前位置。边界约束以 **头部外接框** 为准：**头部四边全程留在舞台内可见**，拖到四边时头部贴边即止；身体、裙子、尾巴等可以正常超出舞台并被 `#stage` 裁切。
+
+- 正面头部外接框取呆毛 / 后发 / 脸 / 刘海 / 鲸鱼耳鳍的透明通道并集 `(139,400)-(966,1057)`（模型 1152×2048 坐标），四周预留 `HEAD_PAD = 24` 模型像素余量以覆盖呼吸、摆动与轻转头，归一化后为 `FRONT_HEAD_BOX`（定义见 `demo/page-drag.mjs`）。
+- 窗口尺寸变化、视角切换或单图动作进出后自动按当前头部框重新夹取；`复位` 按钮让角色回舞台中央（布局居中后按头部框再夹一次；当头部框比舞台还大时，把头部居中摆放）。其它视角用 `runtime/head-press.mjs` 的 `HEAD_AREAS` 估算头部框（`headBoxFromArea`）；单图动作帧内头部随整图运动，保守按整张画布约束。
+- 实现见 `demo/page-drag.mjs`（`headRect` / `computeBounds` / `clampPosition` 纯几何函数 + `createPageDrag` 指针绑定，零依赖），测试见 `test/page-drag.test.mjs`（P1–P9：整框回退、头部纯几何夹取、拖出身体头部不裁切、头部贴边即止、缩窗重夹、超大头部居中、复位、动态头部框、`object-fit: contain` 内容区）。
+
+交互验证方式（本机）：
+
+1. `npm run demo`（或 `node scripts/serve-demo.mjs 8765`），浏览器打开 `http://127.0.0.1:8765/`。
+2. 在左侧舞台按住鲸鱼娘向任意方向拖动：角色跟随指针，松手后停留；向舞台右下继续猛拖，**头部右下贴舞台边即止**，腿、裙摆、尾巴被舞台下/右边界裁掉但头部完整可见；向左上猛拖，头部左上贴舞台边即止；缩窄浏览器窗口后位置自动重新夹取，头部仍完整在舞台内。
+3. 点右侧 `复位`：角色回到舞台中央。拖动阈值 4px 内的点击不移动角色，仍可点头部触发回弹。
+4. 自动化：`node test/page-drag.test.mjs`（9/9）覆盖上述几何与指针行为；`node work\w8-live2d\cdp-drag-test.mjs` 用 Headless Edge + CDP 真浏览器派发鼠标事件，断言头部约束框与实际头部轮廓始终完整在 `#stage` 内、角色元素右下/左上超出被裁切、缩窗重夹与复位，并输出截图 `drag-test-bottom-right.png`（头部在右下、身体被裁切）与 `drag-test-head-top-left.png`（头部在左上）。
+
+### 整体图像实时位移/旋转（MCP 控制，头部不越界、身体可裁切）
+
+`setTransform` / `nudgeTransform` 对整个画面施加真实的 CSS `translate(tx, ty) rotate(deg)`（`transform-origin: 50% 50%`），不是切换预置视角或旋转状态；`rotation` 顺时针为正。渲染层用 `src/transform-bounds.mjs` 的 `rotatedHeadAabb` / `transformBounds` / `resolveTransformPixels` 计算旋转后的头部外接框 AABB，并夹取整体平移，保证整个头部始终完整留在舞台（网页 `#stage`）或窗口内；身体、裙摆、尾巴可以超出渲染范围被裁切。头部 AABB 比渲染范围还大时把头部居中。网页演示页的鼠标拖动位移（`createPageDrag.state`）与 AI 整体变换叠加，拖动边界同样按旋转后的头部 AABB 重新计算；`resetTransform` 归零时网页同时把拖动位移复位回默认位置。桌面悬浮窗升级为“屏幕工作区即渲染范围”：以头部框中心为旋转锚点（`HEAD_ANCHOR`），旋转只对画布做 CSS `rotate()`，主进程按绕锚点旋转后的包围盒实时扩缩透明窗口（90°→640×360，135°→708×708），画布在窗口内按 `canvasLeft/canvasTop` 摆放；x/y 百分比位移改为移动窗口；头部 AABB 夹在屏幕工作区内，身体只可能被屏幕边缘裁切；透明区域鼠标穿透（仅角色实体像素接收拖动/右键）。
+
+交互验证方式（本机）：
+
+1. `npm run demo`（或 `node scripts/serve-demo.mjs 8765`），浏览器打开 `http://127.0.0.1:8765/`；启动桌面悬浮窗（默认连接 `http://127.0.0.1:8765`）。
+2. 用任意 MCP 客户端连接 `node mcp/server.mjs --bridge http://127.0.0.1:8765`，调用 `whale_set_transform {"x":30,"y":25,"rotation":90}`：网页/桌面角色整体真实旋转 90°并平移；调用 `whale_set_transform {"x":100,"y":100,"rotation":135}`：头部被夹取仍完整留在舞台/窗口内，身体/裙摆/尾巴超出被裁切；调用 `whale_nudge_transform {"drotation":45}` 可连续调整；调用 `whale_play_motion {"name":"spin"}` 或 `whale_play_sequence {"preset":"hop"}` 播放预制动画。
+3. 自动化：`node test/transform.test.mjs`（T1–T5 几何/控制器/page-drag）与插件全套 `node --test test/*.test.mjs`（71/71）；端到端 `node work\w8-live2d\cdp-transform-e2e.mjs`（MCP→桥→Headless Edge 网页，16/16）与 `node work\w8-live2d\electron-mcp-e2e.mjs`（MCP→桥→Electron 桌面悬浮窗，27/27），桌面断言含：头部锚点稳定、90°/135° 旋转时窗口扩为 640×360 / 708×708 且整张旋转画布完整在窗口内（不被小窗裁切）、平移为窗口移动、头部始终在屏幕工作区、复位回 360×640 基础位置、预制动作/姿态序列可触发；证据 `work\w8-live2d\transform-e2e-results.json`、`electron-mcp-e2e-results.json` 及截图。
+
+4. 在项目根目录运行 `node work\w8-live2d\electron-rotation-frames.mjs`，用独立测试窗采集切换期间的画布边界和桌面像素。原 27 项检查保留，单次刷新中出现的旧布局、残帧、空白和回跳由这项补充测试检查。
+
+### Windows 桌面透明置顶悬浮窗（可选组件 `desktop/`）
+
+在 Windows 桌面显示透明无边框、默认置顶的鲸鱼娘悬浮窗；左键按住角色可拖动整个窗口（整个头部始终完整留在当前屏幕工作区内，身体/裙摆/尾巴可被屏幕边缘裁切，松手停留并记住位置；4px 内轻点仍触发点头回弹）。窗口不占任务栏，单实例；位置、置顶状态与大小保存在 `%APPDATA%\lfai-whale-live2d-desktop\desktop-state.json`。默认连接本机控制桥 `http://127.0.0.1:8765`（`--bridge <url>` 覆盖，`--no-bridge` 关闭），连接后聊天 AI 通过 MCP / 控制桥发出的整体位移/旋转（绕头部锚点旋转、透明窗口自动扩窗容纳整张旋转画布、位移即移窗、头部留在屏幕工作区）、表情、视角、动作与姿态序列会实时同步到悬浮窗；透明区域鼠标穿透；`WHALE_DESKTOP_USER_DATA` 可指定独立用户数据目录做隔离测试。
+
+**右键原生菜单**：置顶显示（开关）、表情（12 项）、动作（6 项）、视角（基础/大角度/转身）、姿态动画（6 个预设 + 停止）、大小（小 280 / 中 360 / 大 450 宽）、回到右下角、重置角色、退出。
+
+启动方式：双击 `desktop/start.cmd`（首次自动安装 Electron，之后离线运行）；或在插件根目录执行 `npm --prefix desktop start`。细节见 [desktop/README.md](desktop/README.md)。桌面悬浮窗是可选组件，不影响插件核心零依赖与既有网页演示。
+
+URL 参数可用于截图：`?expression=angry`、`?view=turn_back`、`?lookX=0.5&lookY=-0.3`、`?mouthOpen=1`、`?talking=1`、`?blink=1`、`?motion=spin`、`?t=1.0`（固定时间）、`?idle=0`、`?panel=0`（隐藏面板）。带预设参数时页面不跟随控制桥，加 `&bridge=1` 可以恢复跟随。
+
+截图在 `demo/screenshots/`：
+
+| 文件 | 内容 |
+|---|---|
+| 01_default_front.png | 0.1.3 默认正面（原分层） |
+| 02_new_expression_angry.png | 新增表情：生气 |
+| 03_new_large_angle_look_up.png | 新增大角度：仰头向上看 |
+| 04_new_large_angle_turn_right_face_viewer.png | 新增大角度：身体向右转仍面向屏幕 |
+| 05_new_turnaround_side_left.png | 新增转身：左侧 |
+| 06_new_turnaround_back.png | 新增转身：背面 |
+| 07_expressions_grid.png | 12 个表情总览 |
+| 08_views_grid_large_angle_and_turnaround.png | 正面 + 4 个大角度 + 6 个转身视角总览 |
+| 09_blink_look_mouth.png | 眨眼、视线、张嘴 |
+| 10_pose_studio.png | 姿态动画室与关键帧时间轴 |
+| 11_idle_expressions.png | 0.1.5 补画后 12 个表情 |
+| 12_idle_compare.png | 正面待机原分层与新版并排对比 |
+| 13_underpaint.png | 移开遮挡物后可见的补画 |
+| 14_head_press.png | 点击头部后的全身压缩、回弹与复位 |
+| expr_sheet_split.png | 0.1.3 眼睛与脸分离后的 12 个表情头部预览 |
+
+主页面的 `?rig=canvas` 可测试兼容模式。`?expression=blink` 和 `?expression=closed` 都能预览闭眼，插件 API 中的表情名仍为 `blink`。用 `?expression=sad&hairSway=1.25&handSway=0.8&tailSway=1&t=1.14` 可在同一时刻核对补画。连接本机控制桥时，主页面同步单图序列、木偶动作、手动眨眼和待机参数。双击打开的独立预览只由本地页面控制。
+
+## 测试
+
+```bash
+npm test
+```
+
+覆盖单图换帧时序、位置瞬移、弧线缩放、旋转、串联、播放控制、非法输入、左右眼显隐、表情眼眶、分档眨眼、原始眼睛素材完整性、控制 API（表情、两套视角、参数夹取、错误码、lfai apply、整体图像位移/旋转与边界）、dsh 兼容形态（无 default 导出、inject 声明、provide 先行、可选服务守卫、dsh ToolDefinition 工具登记与调用、bridgePort 默认关闭）、网页容器拖动移动与头部外接框边界约束（P1–P9：头部贴边即止、身体可裁切、缩窗重夹、复位、动态头部框）、整体旋转几何与旋转后头部 AABB 边界（T1–T5）、分级标记（可选档）和 MCP（初始化、工具列表、切换视角、整体变换工具、通过控制桥共享状态）。
+
+正面待机测试还检查补画尺寸和顺序、脚底锚点、局部弯曲、手腕跟随、眨眼过渡、循环边界、极限姿态下的网格方向及单图动作和木偶模式的切换。
+
+## 安全说明
+
+- **默认关闭控制桥**：`bridgePort` 未设 / `null` / `false` 时不监听任何端口；开启后只监听 `127.0.0.1`（`bridgeHost` 应保持回环地址，非回环 Host 请求会被 403 拒绝）。
+- **浏览器跨站防护**（发布前加固，F1–F9 测试覆盖）：Host 必须是回环地址（防 DNS rebinding）；带 `Origin` 的跨站请求一律 403 `forbidden_origin`；`Origin: null` 只允许 GET（`desktop/pet.html` 以 `file://` 打开后经 SSE 读状态），`POST /api/invoke` 拒绝 `Origin: null`（防沙箱 iframe / 本机任意网页调用控制接口）；同源 `/demo/` 页面与不带 `Origin` 的 MCP / curl / 测试请求照常。**这不是身份认证**：同一台机器上的其它本地进程仍可调用控制桥（本机回环桥的固有限制）；不需要桥时保持关闭即可。
+- **无网络外发**：插件不发起任何出站网络请求；控制桥只在回环地址提供 `/api/*` 与 `/demo/` 静态文件；演示页素材全部内嵌或来自插件目录。
+- 工具 `lfai-whale-live2d__invoke` 只改内存里的角色状态，不读写文件、不启动进程；`risk: 'low'` 不是 DSH 0.2.2-rc.5 的工具策略字段（`ctx.tools.register` 会忽略它）；需要审批/拦截请用 DSH 自身的工具策略。
+- 桌面悬浮窗（`desktop/`）：Electron 单实例、无边框透明、默认置顶；只连本机回环桥；只读写 `%APPDATA%\lfai-whale-live2d-desktop\`。
+
+## 验证记录
+
+- **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-test add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == lfai-whale-live2d` 层与 `config: {}`；在 profile 的 `cordis.patch.yml` 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == lfai-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
+- **自动化**：`node --test test/*.test.mjs` 共 71 项全部通过（含控制桥安全栅栏 F1–F9、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；`demo/待机与补画.html` 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
+- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `lfai-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 直接调用）；GitHub 直装 `github:` 与 awesome-dsh-plugin 收录（推仓后补测）；Electron 悬浮窗在干净机器上的首次安装（本机 `desktop/node_modules` 已预装）。
+
+## 致谢与出处
+
+- **dsh-whale-widget**（v0.4.2，作者 MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License）：本插件 0.1.6 起“点头部 → 全身挤压 + 回弹”的动作与手感参考了它。沿用的参数：下压到高度 88% / 宽度 105%，以脚底（底部）为支点；0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 的带超调回弹曲线。参考项目在本机的安装位置为 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-whale-widget`。
+  - 本插件为独立的 Canvas 2D 实现（点按触发：按下即完整播放 68ms 下压 + 220ms 回弹；松手不影响），**未使用参考项目的图片、声音或程序文件**。参考项目的交互是“按住保持压扁、松开回弹”，与本插件的点按行为不同。
+  - 参考项目的代码按 MIT 许可；其美术/音效素材不在 MIT 覆盖范围（见其 `PROVENANCE.md`），本插件未使用这些素材。
+  - 更细的来源记录见 [ASSETS.md](ASSETS.md) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
+- 角色素材来自用户提供的“DeepSeek 鲸鱼娘 v6”同人素材；补画、拆分与新增素材的来源见 [ASSETS.md](ASSETS.md)。
+
+## 授权
+
+**MIT License**。本项目为非官方社区同人作品，与 DeepSeek 官方无关，未获得官方授权或背书。据素材提供方自述，角色美术素材均由贡献者使用 AI 图像生成工具生成（仅按自述记录，不构成法律结论）；代码与素材按 MIT 开源，版权行记为 `lfai-whale-live2d contributors`。详见 [LICENSE](LICENSE) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。

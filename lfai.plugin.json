@@ -1,0 +1,40 @@
+{
+  "schema": "lfai.plugin/1",
+  "id": "lfai-whale-live2d",
+  "form": "lfai-plugin",
+  "version": "0.1.8",
+  "provides": [
+    "whaleLive2d"
+  ],
+  "commands": [
+    {
+      "name": "lfai-whale-live2d__invoke",
+      "risk": "low",
+      "description": "控制鲸鱼娘角色：表情、视角（大角度面对屏幕 / 整体转身）、嘴型、视线、动作、单图姿态序列。参数 {method, args}"
+    }
+  ],
+  "sandbox": "read-only",
+  "permissions": {
+    "spawnAssistant": false,
+    "network": false,
+    "writeWorkspace": false
+  },
+  "config": {
+    "enabled": true,
+    "bridgePort": null,
+    "bridgeHost": "127.0.0.1"
+  },
+  "configNotes": "bridgePort 为数字时在 127.0.0.1 打开本机控制桥与演示页；默认 null 表示关闭。插件按 MIT 开源；非官方社区同人，与 DeepSeek 官方无关。",
+  "mcpFallback": {
+    "command": "node",
+    "args": [
+      "mcp/server.mjs"
+    ],
+    "optionalArgs": [
+      "--bridge",
+      "http://127.0.0.1:<bridgePort>"
+    ]
+  },
+  "note": "lfai.plugin.json 为 plugin-templates.md 提议的声明文件（建议项），宿主不识别时可忽略。",
+  "license": "MIT"
+}

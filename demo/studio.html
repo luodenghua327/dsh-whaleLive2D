@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f7fc">
+<title>鲸鱼娘 · 姿态动画室</title>
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="42" height="40" viewBox="0 0 48 44" aria-hidden="true">
+      <path d="M4 25C3 14 14 8 24 12c8 3 9 15 16 9-2-5 0-8 4-9 .2 3 .3 7-1 9 2 1 4 2 4 5-5 0-5-1-7-2C33 43 6 41 4 25Z" fill="#365ef1"/>
+      <path d="M6 27c8 3 16-5 24 2-4 6-19 10-24-2Z" fill="#92e6fb"/>
+      <circle cx="14" cy="22" r="2.2" fill="#fff"/>
+      <path d="M19 7q-1-5-5-4m9 4q1-5 6-5" fill="none" stroke="#38c1cf" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <div><b>姿态动画室</b><small>鲸鱼娘 <span>·</span> WHALE MOTION</small></div>
+  </div>
+  <div class="project">
+    <input id="clipName" type="text" maxlength="48" aria-label="动作名称" title="点击修改动作名称">
+    <span id="status" role="status">读取素材中</span>
+  </div>
+  <div class="commands">
+    <button id="undo" class="icon" title="撤销 (Ctrl+Z)" data-icon="undo"></button>
+    <button id="redo" class="icon" title="重做 (Ctrl+Shift+Z)" data-icon="redo"></button>
+    <i class="divider"></i>
+    <button id="newClip" data-icon="new">新建</button>
+    <button id="loadClip" data-icon="folder">导入</button>
+    <input hidden id="inputFile" type="file" accept=".json,application/json">
+    <button class="primary" id="export" data-icon="download">导出</button>
+  </div>
+</header>
+<main>
+  <section class="work" aria-label="舞台">
+    <div class="presetbar">
+      <span class="section-label">动作预设</span>
+      <div id="presets"></div>
+      <button id="chain" data-icon="plus" class="secondary" title="在时间轴末尾添加整段预设">串联动作</button>
+    </div>
+    <div class="surface">
+      <div id="stage">
+        <canvas width="1600" height="1000" id="art" aria-label="姿态预览，可拖动角色修改当前位置"></canvas>
+        <canvas width="1600" height="1000" id="guides" aria-hidden="true"></canvas>
+        <div id="loading">正在载入姿态…</div>
+      </div>
+    </div>
+    <div id="previewBar">
+      <button id="previewPlay">暂停</button>
+      <button id="exitPreview" data-icon="close" title="退出预览 (Esc)">退出预览</button>
+    </div>
+    <div class="stagebar">
+      <button id="preview" data-icon="expand" title="放大预览，按 Esc 退出">预览</button>
+      <button id="path" data-icon="route" aria-pressed="false" title="显示或隐藏位置轨迹">轨迹</button>
+      <button id="axes" data-icon="grid" aria-pressed="false" title="显示或隐藏中心线">辅助线</button>
+      <span class="tip">拖动角色定位 · 滚轮缩放 · Shift + 滚轮旋转</span>
+      <div id="backdrops" aria-label="舞台背景">
+        <button data-bg="sea" title="浅海背景" aria-pressed="true"></button>
+        <button data-bg="white" title="纯白背景" aria-pressed="false"></button>
+        <button data-bg="clear" title="透明背景" aria-pressed="false"></button>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="asidehead"><strong>帧属性</strong><span id="frameTag"></span><button id="resetFrame" data-icon="reset" title="重置当前帧的位置、缩放、旋转、镜像和弧高">复位</button></div>
+    <div class="controls">
+      <div class="fieldrow topfields">
+        <label>当前姿态<button id="poseChoice" aria-haspopup="dialog"><img id="poseMini" alt=""><span id="poseName"></span><span data-icon="down"></span></button></label>
+        <div class="durationField">
+          <div><label for="duration">时长</label><button id="equalize" title="将当前时长应用到所有帧，可撤销">统一帧长</button></div>
+          <div class="num"><input type="number" id="duration" min="16" max="60000" step="1" aria-label="帧时长（毫秒）"><span>ms</span></div>
+        </div>
+      </div>
+      <div class="line"></div>
+      <div class="subhead">位置与变换 <button class="small" id="mirror" data-icon="flip" aria-pressed="false">水平翻转</button></div>
+      <div class="fieldrow">
+        <label>水平位置<div class="num"><b>X</b><input id="x" type="number" min="-150" max="150" step="0.5" aria-label="水平位置"><span>%</span></div></label>
+        <label>垂直位置<div class="num"><b>Y</b><input id="y" type="number" min="-150" max="150" step="0.5" aria-label="垂直位置"><span>%</span></div></label>
+      </div>
+      <div class="slide"><label for="scaleBar">缩放</label><input type="range" min=".05" max="5" step=".01" id="scaleBar"><div class="num"><input id="scale" type="number" min=".05" max="5" step=".05" aria-label="缩放倍率"><span>×</span></div></div>
+      <div class="slide"><label for="rotationBar">旋转</label><input type="range" min="-360" max="360" step="1" id="rotationBar"><div class="num"><input id="rotation" type="number" min="-3600" max="3600" step="1" aria-label="顺时针角度" title="正值顺时针，可输入多圈角度"><span>°</span></div></div>
+      <div class="line"></div>
+      <div class="subhead">到下一帧 <label class="check"><input type="checkbox" id="teleport">位置瞬移</label></div>
+      <div class="fieldrow">
+        <label>过渡方式<select id="ease"></select></label>
+        <label>弧高<div class="num"><input id="arc" type="number" min="-100" max="100" step="1" aria-label="移动弧高" title="正值向上抛，负值向下弯"><span>%</span></div></label>
+      </div>
+      <p id="hint"></p>
+    </div>
+  </aside>
+  <section class="timeline" aria-label="动作时间轴">
+    <div class="toolbar">
+      <div class="transport">
+        <button id="prev" data-icon="prev" class="icon" title="上一帧（←）"></button>
+        <button id="play" data-icon="play" class="icon primary" title="播放 / 暂停（空格）"></button>
+        <button id="next" data-icon="next" class="icon" title="下一帧（→）"></button>
+        <output id="time"></output>
+        <button id="loop" data-icon="loop" class="icon" aria-pressed="true" title="循环播放"></button>
+        <select id="speed" aria-label="播放速度" title="整段播放速度">
+          <option value=".1">0.1×</option><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1">1×</option>
+          <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button data-icon="left" id="earlier" class="icon" title="当前帧前移"></button>
+        <button data-icon="right" id="later" class="icon" title="当前帧后移"></button>
+        <i class="divider"></i>
+        <button data-icon="copy" id="duplicate">复制帧</button>
+        <button data-icon="trash" id="remove" class="icon" title="删除当前帧"></button>
+        <button data-icon="plus" id="add" class="secondary">插入帧</button>
+      </div>
+    </div>
+    <div class="scrubber">
+      <div id="marks"></div>
+      <input id="seek" type="range" min="0" step="1" aria-label="时间定位（毫秒）">
+    </div>
+    <div id="track" aria-label="可点击或拖动排序的姿态帧"></div>
+  </section>
+</main>
+<dialog id="picker">
+  <div class="dialogHead"><h2 id="poseTitle">选择姿态</h2><button class="icon" data-close data-icon="close" title="关闭"></button></div>
+  <div id="choices"></div>
+  <p id="pickerNote"></p>
+</dialog>
+<dialog id="chainDialog">
+  <div class="dialogHead"><h2>接在当前动作之后</h2><button class="icon" data-close data-icon="close" title="关闭"></button></div>
+  <div id="chainChoices"></div>
+  <button id="appendJSON" class="secondary" data-icon="folder">追加动作文件 · JSON</button>
+  <input hidden id="appendFile" type="file" accept=".json,application/json">
+  <p>预设或文件会接在末尾，保留各帧时长，沿用当前倍速和循环设置。</p>
+  <button id="showcase" class="secondary" data-icon="play">载入六连演示 · 18.38 秒</button>
+  <p>六连演示会替换当前动作，可撤销。</p>
+</dialog>
+<dialog id="exports">
+  <div class="dialogHead"><h2>导出动作</h2><button class="icon" data-close data-icon="close" title="关闭"></button></div>
+  <button id="saveJSON" class="option" data-icon="file">动作文件 <b>JSON</b><small>保存帧设置，之后可导入继续编辑</small></button>
+  <button id="savePNG" class="option" data-icon="image">当前画面 <b>PNG</b><small>1600 × 1000，不含轨迹和辅助线</small></button>
+  <button id="saveVideo" class="option" data-icon="movie">录制一遍 <b id="videoType">WebM</b><small id="videoHint">按当前速度播放并保存视频</small></button>
+  <p>非官方社区同人（与 DeepSeek 官方无关） · MIT 开源。</p>
+</dialog>
+<dialog id="record"><div class="dialogHead"><h2>正在录制动作</h2></div><progress id="progress" max="1" value="0"></progress><p>请保持页面在前台，完成后会自动保存。</p><button id="cancelRecord">取消录制</button></dialog>
+<div role="status" id="toast" hidden></div>
+<script type="module" src="./studio.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{
+  "name": "跳过去再闪回",
+  "loop": true,
+  "speed": 1,
+  "frames": [
+    {
+      "view": "front",
+      "duration": 320,
+      "x": -18,
+      "y": 4,
+      "scale": 0.9
+    },
+    {
+      "view": "angle_look_down",
+      "duration": 150,
+      "x": -18,
+      "y": 7,
+      "scale": 0.8,
+      "rotation": -6
+    },
+    {
+      "view": "turn_side_right",
+      "duration": 530,
+      "x": -18,
+      "y": 4,
+      "scale": 0.9,
+      "rotation": 10,
+      "arc": 13,
+      "ease": "linear"
+    },
+    {
+      "view": "turn_three_quarter_right",
+      "duration": 180,
+      "x": 18,
+      "y": 4,
+      "scale": 0.9,
+      "rotation": -5
+    },
+    {
+      "view": "front",
+      "duration": 350,
+      "x": 18,
+      "y": 4,
+      "scale": 0.9,
+      "teleport": true
+    },
+    {
+      "view": "front",
+      "duration": 650,
+      "x": 0,
+      "y": 4,
+      "scale": 0.78
+    }
+  ]
+}

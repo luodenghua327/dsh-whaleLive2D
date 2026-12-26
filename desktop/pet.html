@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鲸鱼娘 · 桌面悬浮窗</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  body { user-select: none; -webkit-user-select: none; }
+  #c { position: absolute; display: block; width: 100%; height: 100%; object-fit: contain; background: transparent; cursor: grab; touch-action: none; -webkit-user-drag: none; transform-origin: 50% 50%; }
+  #c.dragging { cursor: grabbing; }
+</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1280" aria-label="鲸鱼娘桌面悬浮形象，可拖动，右键打开菜单"></canvas>
+<script type="module">
+import { WhalePuppet } from '../runtime/whale-puppet.mjs';
+import { HEAD_ANCHOR } from './stage.mjs';
+
+const canvas = document.getElementById('c');
+const bridge = window.whaleDesktop;
+let layout = bridge.getLayout();
+let pending = null;
+
+function setCanvasLayout(next) {
+  const { baseWidth, baseHeight, canvasLeft, canvasTop, transform } = next;
+  layout = next;
+  canvas.style.width = `${baseWidth}px`;
+  canvas.style.height = `${baseHeight}px`;
+  canvas.style.left = `${canvasLeft}px`;
+  canvas.style.top = `${canvasTop}px`;
+  canvas.style.transformOrigin = `${HEAD_ANCHOR.x * baseWidth}px ${HEAD_ANCHOR.y * baseHeight}px`;
+  canvas.style.transform = transform.rotation ? `rotate(${transform.rotation}deg)` : 'none';
+  window.whaleDesktopTransform = {
+    requested: { ...transform }, applied: { rotation: transform.rotation }, layout,
+  };
+  bridge.layoutApplied(next.revision);
+}
+
+// 布局通知和 Chromium 的视口更新可能先后抵达。仅在新视口就绪时一次写入画布尺寸、位置和角度。
+function fitsViewport(next) {
+  return Math.abs(innerWidth - next.stageWidth) <= 1 && Math.abs(innerHeight - next.stageHeight) <= 1;
+}
+function onStageLayout(next) {
+  if (next.revision <= layout.revision || (pending && next.revision < pending.revision)) return;
+  pending = next;
+  if (fitsViewport(next)) {
+    setCanvasLayout(next);
+    pending = null;
+  }
+}
+setCanvasLayout(layout);
+bridge.onLayout(onStageLayout);
+window.addEventListener('resize', () => {
+  const next = pending && fitsViewport(pending) ? pending : bridge.getLayout();
+  if (next) onStageLayout(next);
+});
+
+const puppet = new WhalePuppet(canvas, '../');
+await puppet.load();
+window.whale = puppet;
+const ctl = puppet.controller;
+
+function snapshot() {
+  const s = ctl.getState();
+  return {
+    expression: s.expression ?? null,
+    view: puppet.currentView || s.view || null,
+    sequence: s.sequence?.clip?.name ?? null,
+  };
+}
+function reportState() {
+  if (bridge) bridge.reportState(snapshot());
+}
+
+// 一次 SSE 会更新多个控制器字段，合并同一任务内的通知，避免发出新姿态配旧角度的中间状态。
+let lastSentKey = '';
+let queued = false;
+function requestTransform() {
+  if (queued) return;
+  queued = true;
+  queueMicrotask(() => {
+    queued = false;
+    const s = ctl.getState();
+    const t = { ...s.transform, view: s.view, sequence: Boolean(s.sequence) };
+    const key = JSON.stringify(t);
+    if (key === lastSentKey) return;
+    lastSentKey = key;
+    bridge.setTransform(t);
+  });
+}
+
+// ---------- 左键拖动整个窗口（超过 4px 才算拖动，保留点头部回弹） ----------
+let press = null;
+let dragging = false;
+const THRESHOLD = 4;
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  press = { id: e.pointerId, x: e.screenX, y: e.screenY };
+  dragging = false;
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!press || e.pointerId !== press.id || dragging) return;
+  if (Math.hypot(e.screenX - press.x, e.screenY - press.y) <= THRESHOLD) return;
+  dragging = true;
+  canvas.classList.add('dragging');
+  if (bridge) bridge.dragStart();
+});
+function endPointer(e) {
+  if (!press) return;
+  if (dragging) {
+    dragging = false;
+    canvas.classList.remove('dragging');
+    if (bridge) bridge.dragEnd();
+  }
+  press = null;
+  try { canvas.releasePointerCapture(e.pointerId); } catch {}
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+window.addEventListener('blur', () => {
+  if (dragging) {
+    dragging = false;
+    canvas.classList.remove('dragging');
+    if (bridge) bridge.dragEnd();
+  }
+  press = null;
+});
+
+// ---------- 右键菜单 ----------
+window.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  reportState();
+  if (bridge) bridge.openMenu();
+});
+
+// ---------- 主进程菜单动作 ----------
+// 菜单预设只播放一次。通用播放器会保留最后一帧，桌面需要退出整图模式才能恢复待机。
+let menuPlayer = null;
+function playMenuSequence(preset) {
+  ctl.playSequence({ preset, loop: false });
+  const player = ctl.sequence;
+  menuPlayer = player;
+  function finish() {
+    if (menuPlayer !== player || ctl.sequence !== player) return;
+    const { playing, position, duration } = player.read();
+    if (!playing && position >= duration) {
+      ctl.stopSequence();
+      return;
+    }
+    requestAnimationFrame(finish);
+  }
+  requestAnimationFrame(finish);
+}
+
+if (bridge) {
+  bridge.onAction((action) => {
+    if (!action || typeof action !== 'object') return;
+    switch (action.type) {
+      case 'expression':
+        if (ctl.sequence) ctl.stopSequence();
+        try { ctl.setExpression(action.value); } catch (err) { console.warn('setExpression 失败', err); }
+        break;
+      case 'motion':
+        if (ctl.sequence) ctl.stopSequence();
+        try { ctl.playMotion(action.value); } catch (err) { console.warn('playMotion 失败', err); }
+        break;
+      case 'view':
+        try { ctl.setView(action.value); } catch (err) { console.warn('setView 失败', err); }
+        break;
+      case 'sequence':
+        try { playMenuSequence(action.value); } catch (err) { console.warn('playSequence 失败', err); }
+        break;
+      case 'sequence-stop':
+        try { ctl.stopSequence(); } catch (err) { console.warn('stopSequence 失败', err); }
+        break;
+      case 'reset':
+        try {
+          puppet.press.reset();
+          puppet.classic = false;
+          ctl.reset();
+        } catch (err) { console.warn('reset 失败', err); }
+        break;
+      default:
+        break;
+    }
+    requestTransform();
+    reportState();
+  });
+}
+
+ctl.onChange(() => {
+  if (ctl.sequence !== menuPlayer) menuPlayer = null;
+  requestTransform();
+  reportState();
+});
+
+// ---------- 透明区鼠标穿透：只有指针落在角色实体像素（或拖动中）时才接收鼠标，其余透明区域让桌面可点击 ----------
+let acceptingMouse = null;
+function updateMouseHit(clientX, clientY) {
+  if (!bridge?.setIgnoreMouse) return;
+  if (dragging) { if (acceptingMouse !== true) { acceptingMouse = true; bridge.setIgnoreMouse(false); } return; }
+  let hit = false;
+  try {
+    const lw = canvas.clientWidth || layout.baseWidth, lh = canvas.clientHeight || layout.baseHeight;
+    const lx = canvas.offsetLeft, ly = canvas.offsetTop;
+    const ax = lx + HEAD_ANCHOR.x * lw, ay = ly + HEAD_ANCHOR.y * lh;
+    const rot = layout.transform.rotation * Math.PI / 180;
+    const dx = clientX - ax, dy = clientY - ay;
+    const rx = ax + dx * Math.cos(-rot) - dy * Math.sin(-rot);
+    const ry = ay + dx * Math.sin(-rot) + dy * Math.cos(-rot);
+    const px = Math.floor((rx - lx) / lw * canvas.width), py = Math.floor((ry - ly) / lh * canvas.height);
+    if (clientX >= 0 && clientY >= 0 && px >= 0 && py >= 0 && px < canvas.width && py < canvas.height) {
+      const ctx = canvas.getContext('2d');
+      const data = ctx.getImageData(px, py, 1, 1).data;
+      hit = data[3] > 24;
+    }
+  } catch { hit = false; }
+  if (hit !== acceptingMouse) { acceptingMouse = hit; bridge.setIgnoreMouse(!hit); }
+}
+window.addEventListener('mousemove', (e) => updateMouseHit(e.clientX, e.clientY));
+canvas.addEventListener('pointerleave', () => { if (!dragging) updateMouseHit(-1, -1); });
+
+puppet.draw();
+puppet.start();
+requestTransform();
+
+// ---------- 本机控制桥（可选）：MCP / 网页桥共享状态，让聊天 AI 通过 MCP 实时控制桌面悬浮窗 ----------
+const q = new URLSearchParams(location.search);
+const bridgeUrl = q.get('bridge') || '';
+window.whaleDesktopBridge = { url: bridgeUrl, connected: false };
+if (bridgeUrl) {
+  try {
+    const es = new EventSource(bridgeUrl.replace(/\/$/, '') + '/api/events');
+    es.onopen = () => { window.whaleDesktopBridge.connected = true; };
+    es.onerror = () => { window.whaleDesktopBridge.connected = false; };
+    es.onmessage = (ev) => {
+      try {
+        const s = JSON.parse(ev.data);
+        const st = ctl.state;
+        if (st.expression !== s.expression) ctl.setExpression(s.expression);
+        if (st.view !== s.view) ctl.setView(s.view);
+        if ((st.mouth ?? null) !== (s.mouthOverride ?? null)) ctl.setMouth(s.mouthOverride ?? 'auto');
+        ctl.setParams(s.params || {});
+        st.talking = !!s.talking; st.idle = s.idle !== false; st.autoBlink = s.autoBlink !== false;
+        if (s.transform) st.transform = { x: Number(s.transform.x) || 0, y: Number(s.transform.y) || 0, rotation: Number(s.transform.rotation) || 0 };
+        // 动作 / 序列由提示词触发的 MCP 控制回放
+        if (s.motion && (!st.motion || st.motion.name !== s.motion.name)) {
+          try { ctl.playMotion(s.motion.name); } catch {}
+        }
+        if (s.sequence) {
+          try {
+            const cur = ctl.getState().sequence;
+            // 同名的远端动画也要接管播放器，保留 MCP 指定的循环与暂停行为。
+            if (menuPlayer || !cur || cur.clip?.name !== s.sequence.clip?.name) ctl.playSequence(s.sequence.clip);
+            if (s.sequence.playing) ctl.resumeSequence(); else ctl.pauseSequence();
+            ctl.seekSequence(s.sequence.position || 0);
+          } catch {}
+        } else if (!menuPlayer && ctl.sequence) {
+          ctl.stopSequence();
+        }
+        requestTransform();
+        reportState();
+      } catch {}
+    };
+  } catch {}
+}
+
+// 通知主进程：菜单数据 + 当前状态
+function normalizeMenuData() {
+  return {
+    expressions: ctl.listExpressions().map((e) => ({ id: e.id, label: e.label ?? e.id })),
+    motions: ctl.listMotions().map((m) => ({ id: m.id, label: m.label ?? m.id })),
+    views: ctl.listViews().map((v) => ({ id: v.id, label: v.label ?? v.id, set: v.set ?? 'base' })),
+    sequences: ctl.listSequences().map((s) => ({ id: s.id, name: s.name ?? s.id })),
+  };
+}
+const data = normalizeMenuData();
+window.whaleDesktopMenu = data;
+if (bridge) {
+  bridge.ready({
+    ...data,
+    state: snapshot(),
+  });
+}
+window.whaleDesktopReady = true;
+</script>
+</body>
+</html>

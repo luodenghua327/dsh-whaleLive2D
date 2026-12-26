@@ -1,0 +1,15 @@
+{
+  "name": "lfai-whale-live2d-desktop",
+  "version": "0.1.2",
+  "private": true,
+  "description": "鲸鱼娘 Live2D 风格角色 · Windows 桌面透明置顶悬浮窗（Electron）",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron main.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}
