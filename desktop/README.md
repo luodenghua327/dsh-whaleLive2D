@@ -25,7 +25,7 @@
 npm start
 ```
 
-首次运行 [`start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd) 会自动安装 Electron 依赖（需要网络；之后完全离线）。也可在插件根目录执行：
+首次运行 [`start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd) 会自动直连下载 Electron 官方 ZIP 并解压（0.2.1 起不依赖 npm；需要网络，约 150 MB、解压后约 360 MB；之后完全离线）。也可在插件根目录执行：
 
 ```powershell
 npm --prefix desktop start

@@ -7,6 +7,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { installElectron } from '../desktop/install-electron.mjs';
+
 export const DESKTOP_APP_NAME = 'dsh-whale-live2d-desktop';
 export const DESKTOP_OWNER = 'dsh-whale-live2d-plugin';
 export const DEFAULT_ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/';
@@ -84,6 +86,8 @@ export function createDesktopManager(options = {}) {
   const installTimeoutMs = options.installTimeoutMs ?? 15 * 60 * 1000;
 
   const dDir = desktopDir(root);
+  // 安装方式：默认直连镜像下载 Electron ZIP 并解压（不依赖 npm/lockfile）；测试可注入 installFn。
+  const installFn = options.installFn ?? ((opts) => installElectron({ desktopDir: dDir, env, ...opts }));
   const electronPath = electronBinary(root, platform);
   const mainMjs = join(dDir, 'main.mjs');
   const userDataDir = defaultUserDataDir(env, platform);
@@ -96,6 +100,7 @@ export function createDesktopManager(options = {}) {
   let stopping = false;
   let lastError = '';
   let lastErrorCode = '';
+  let installProgress = null;
 
   function readInstance() {
     try {
@@ -131,6 +136,7 @@ export function createDesktopManager(options = {}) {
       owner: s.owner,
       starting: Boolean(starting),
       installing: Boolean(installing),
+      installProgress: installProgress ? { received: installProgress.received, total: installProgress.total } : null,
       error: lastError,
       code: lastErrorCode,
       desktopDir: dDir,
@@ -142,37 +148,26 @@ export function createDesktopManager(options = {}) {
     if (installing) return installing;
     lastError = '';
     lastErrorCode = '';
-    const npm = env.WHALE_NPM || 'npm';
-    const args = ['install', '--no-fund', '--no-audit', '--loglevel=error'];
-    const installEnv = { ...env, ELECTRON_MIRROR: env.WHALE_ELECTRON_MIRROR || env.ELECTRON_MIRROR || DEFAULT_ELECTRON_MIRROR };
-    delete installEnv.ELECTRON_RUN_AS_NODE;
+    installProgress = null;
     installing = new Promise((resolve) => {
       let done = false;
+      let timer = null;
       const finish = (err) => {
         if (done) return;
         done = true;
+        if (timer) clearTimeout(timer);
         if (err) { lastError = err; lastErrorCode = 'install_failed'; }
         installing = null;
+        installProgress = null;
         resolve();
       };
-      let proc;
-      try {
-        proc = spawnFn(npm, args, { cwd: dDir, env: installEnv, shell: platform === 'win32', stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
-      } catch (e) {
-        finish(`无法运行 npm（需要系统 PATH 中有 Node.js/npm）：${errMsg(e)}`);
-        return;
-      }
-      let errTail = '';
-      try { proc.stderr && proc.stderr.on && proc.stderr.on('data', (d) => { errTail = (errTail + String(d)).slice(-1500); }); } catch { /* ignore */ }
-      const timer = setTimeout(() => { try { proc.kill && proc.kill(); } catch { /* ignore */ } finish('安装桌面组件超时（15 分钟）；可改用 desktop/start.cmd 手动安装 Electron'); }, installTimeoutMs);
-      let settled = false;
-      const settle = (err) => { if (settled) return; settled = true; clearTimeout(timer); finish(err); };
-      proc.on && proc.on('error', (e) => settle(`无法运行 npm（需要系统 PATH 中有 Node.js/npm）：${errMsg(e)}`));
-      proc.on && proc.on('exit', (code) => {
-        if (code === 0 && existsFn(electronPath)) settle(null);
-        else if (code === 0) settle('npm install 完成但未找到 Electron 可执行文件');
-        else settle(`Electron 安装失败（npm exit ${code}）：${(errTail.trim().slice(-300) || '无输出')}`);
-      });
+      timer = setTimeout(() => finish('安装桌面组件超时（15 分钟）；可改用 desktop/start.cmd 重试'), installTimeoutMs);
+      Promise.resolve()
+        .then(() => installFn({ timeoutMs: installTimeoutMs, onProgress: (p) => { installProgress = p; } }))
+        .then(
+          () => { if (existsFn(electronPath)) finish(null); else finish('Electron 安装完成但未找到可执行文件'); },
+          (e) => finish(`Electron 安装失败：${errMsg(e)}`),
+        );
     });
     return installing;
   }

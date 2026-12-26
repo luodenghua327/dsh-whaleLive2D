@@ -113,7 +113,7 @@
           '<button type="button" data-act="refresh" class="ghost">刷新</button>' +
         '</div>' +
         '<div class="w-err" data-v="error" style="display:none"></div>' +
-        '<div class="w-hint">启用后桌宠会自动启动；首次会先自动安装桌面组件（Electron，约 100–370 MB，请耐心等待）。桌宠上右键可切表情 / 动作 / 视角 / 大小 / 置顶。不需要自动启动时，可在 profile 的 <code>cordis.patch.yml</code> 覆盖本插件行 <code>config: { autoStartDesktop: false }</code>，或设环境变量 <code>WHALE_DESKTOP_DISABLE=1</code>。</div>' +
+        '<div class="w-hint">启用后桌宠会自动启动；首次会先自动下载桌面组件（Electron，约 100 MB，1–3 分钟；直接下载官方 ZIP，不依赖 npm）。桌宠上右键可切表情 / 动作 / 视角 / 大小 / 置顶。不需要自动启动时，可在 profile 的 <code>cordis.patch.yml</code> 覆盖本插件行 <code>config: { autoStartDesktop: false }</code>，或设环境变量 <code>WHALE_DESKTOP_DISABLE=1</code>。</div>' +
       '</div>' +
       '<button class="w-btn" type="button" title="鲸鱼娘 Live2D" aria-label="打开鲸鱼娘面板">' +
         '<img src="' + ICON + '" alt="鲸鱼娘" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\'">' +
@@ -156,7 +156,12 @@
     var st = state.status || {};
     var dText = '读取中…', dCls = '';
     if (d) {
-      if (d.installing) { dText = '正在安装桌面组件（首次需下载 Electron，约 1–3 分钟）…'; dCls = 'busy'; }
+      if (d.installing) {
+        var pr = d.installProgress;
+        if (pr && pr.total) dText = '正在下载 Electron ' + Math.round((100 * pr.received) / pr.total) + '%（约 100 MB，1–3 分钟）…';
+        else dText = '正在安装桌面组件（首次自动下载 Electron，约 100 MB，1–3 分钟）…';
+        dCls = 'busy';
+      }
       else if (d.starting) { dText = '正在启动…'; dCls = 'busy'; }
       else if (!d.supported) { dText = '当前平台不支持（桌面悬浮窗仅 Windows）'; dCls = 'err'; }
       else if (d.running) { dText = '运行中' + (d.owner === 'external' ? '（外部启动）' : '') + (d.pid ? ' · PID ' + d.pid : ''); dCls = 'ok'; }

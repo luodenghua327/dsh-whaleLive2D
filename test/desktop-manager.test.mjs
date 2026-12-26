@@ -13,7 +13,7 @@ import {
   DEFAULT_ELECTRON_MIRROR,
 } from '../src/desktop-manager.mjs';
 
-function harness({ installed = true, mainExists = true, platform = 'win32', writeInstance = true, env = {}, failNpm = false } = {}) {
+function harness({ installed = true, mainExists = true, platform = 'win32', writeInstance = true, env = {}, installFails = false } = {}) {
   const root = 'C:/fake/plugin';
   const desktop = desktopDir(root);
   const electron = electronBinary(root, platform);
@@ -27,7 +27,8 @@ function harness({ installed = true, mainExists = true, platform = 'win32', writ
     kills: [],
     procs: [],
     nextPid: 5000,
-    failNpm,
+    installFails,
+    installs: [],
   };
   if (mainExists) state.files.set(mainMjs, '// main');
   if (installed) state.files.set(electron, 'exe');
@@ -43,7 +44,6 @@ function harness({ installed = true, mainExists = true, platform = 'win32', writ
   const spawnFn = (cmd, args, opts = {}) => {
     state.spawns.push({ cmd, args, opts });
     const c = String(cmd);
-    if (state.failNpm && c.includes('npm')) throw new Error('npm not found');
     const handlers = {};
     const proc = {
       pid: state.nextPid++,
@@ -54,16 +54,9 @@ function harness({ installed = true, mainExists = true, platform = 'win32', writ
       emit(ev, ...a) { if (handlers[ev]) handlers[ev](...a); },
     };
     state.procs.push({ cmd: c, proc });
-    if (c.includes('npm')) {
-      setTimeout(() => {
-        state.files.set(electron, 'exe');
-        proc.emit('exit', 0);
-      }, 0);
-    } else {
-      state.alive.add(proc.pid);
-      if (writeInstance) {
-        state.files.set(instancePath, JSON.stringify({ pid: proc.pid, owner: DESKTOP_OWNER, startedAt: 1 }));
-      }
+    state.alive.add(proc.pid);
+    if (writeInstance) {
+      state.files.set(instancePath, JSON.stringify({ pid: proc.pid, owner: DESKTOP_OWNER, startedAt: 1 }));
     }
     return proc;
   };
@@ -82,6 +75,11 @@ function harness({ installed = true, mainExists = true, platform = 'win32', writ
     aliveFn,
     killFn,
     sleepFn,
+    installFn: async (opts) => {
+      state.installs.push(opts || {});
+      if (state.installFails) throw new Error('network down');
+      state.files.set(electron, 'exe');
+    },
     readyTimeoutMs: 120,
     installTimeoutMs: 2000,
   });
@@ -99,17 +97,12 @@ test('M1 辅助函数：默认 userData / Electron 路径 / 平台支持', () =>
   assert.ok(DEFAULT_ELECTRON_MIRROR.startsWith('https://'));
 });
 
-test('M2 首次启动：先 npm 安装 Electron 再启动，带 —bridge 与 OWNER、去掉 ELECTRON_RUN_AS_NODE', async () => {
+test('M2 首次启动：先直连安装 Electron 再启动，带 —bridge 与 OWNER、去掉 ELECTRON_RUN_AS_NODE', async () => {
   const h = harness({ installed: false, env: { ELECTRON_RUN_AS_NODE: '1' } });
   const st = await h.mgr.start({ bridgeUrl: 'http://127.0.0.1:8765/' });
-  assert.equal(h.state.spawns.length, 2);
-  const [install, run] = h.state.spawns;
-  assert.match(install.cmd, /npm/);
-  assert.deepEqual(install.args, ['install', '--no-fund', '--no-audit', '--loglevel=error']);
-  assert.equal(install.opts.cwd, h.desktop);
-  assert.equal(install.opts.env.ELECTRON_MIRROR, DEFAULT_ELECTRON_MIRROR);
-  assert.equal(install.opts.env.ELECTRON_RUN_AS_NODE, undefined, '安装进程不能继承 ELECTRON_RUN_AS_NODE');
-  assert.equal(install.opts.shell, true, 'Windows 下 npm 经 shell 启动');
+  assert.equal(h.state.installs.length, 1, '应先走安装器（不依赖 npm）');
+  assert.equal(h.state.spawns.length, 1, '安装后只启动一次 Electron');
+  const [run] = h.state.spawns;
   assert.equal(run.cmd, h.electron);
   assert.deepEqual(run.args, [h.mainMjs, '--bridge', 'http://127.0.0.1:8765']);
   assert.equal(run.opts.env.WHALE_DESKTOP_OWNER, DESKTOP_OWNER);
@@ -121,11 +114,12 @@ test('M2 首次启动：先 npm 安装 Electron 再启动，带 —bridge 与 OW
   assert.equal(st.code, '');
   assert.equal(st.starting, false);
   assert.equal(st.installing, false);
+  assert.equal(st.installProgress, null);
   assert.ok(st.pid > 0);
   assert.equal(st.owner, DESKTOP_OWNER);
 });
 
-test('M3 已安装：直接启动、不跑 npm；无 bridgeUrl 时不带 --bridge；status 字段完整', async () => {
+test('M3 已安装：直接启动、不跑安装器；无 bridgeUrl 时不带 --bridge；status 字段完整', async () => {
   const h = harness();
   const s0 = h.mgr.status();
   assert.equal(s0.supported, true);
@@ -137,6 +131,7 @@ test('M3 已安装：直接启动、不跑 npm；无 bridgeUrl 时不带 --bridg
   assert.equal(s0.desktopDir, h.desktop);
   assert.equal(s0.userDataDir, h.userDataDir);
   const st = await h.mgr.start({});
+  assert.equal(h.state.installs.length, 0, '已安装时不应再调用安装器');
   assert.equal(h.state.spawns.length, 1);
   assert.equal(h.state.spawns[0].cmd, h.electron);
   assert.deepEqual(h.state.spawns[0].args, [h.mainMjs]);
@@ -193,13 +188,14 @@ test('M7 缺 main.mjs：不 spawn，报 missing_main', async () => {
   assert.equal(h.state.spawns.length, 0);
 });
 
-test('M8 npm 不可用：报 install_failed 与 Node/npm 提示，不再启动 Electron', async () => {
-  const h = harness({ installed: false, failNpm: true });
+test('M8 安装失败：报 install_failed 与原因，不再启动 Electron', async () => {
+  const h = harness({ installed: false, installFails: true });
   const st = await h.mgr.start({});
   assert.equal(st.running, false);
   assert.equal(st.installed, false);
   assert.equal(st.code, 'install_failed');
-  assert.match(st.error, /npm/);
+  assert.match(st.error, /Electron 安装失败/);
+  assert.match(st.error, /network down/);
   assert.equal(h.state.spawns.filter((s) => s.cmd === h.electron).length, 0);
 });
 

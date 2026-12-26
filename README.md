@@ -1,15 +1,22 @@
-# DeepSeek 鲸鱼娘 Q 版分层木偶 · 0.2.0
+# DeepSeek 鲸鱼娘 Q 版分层木偶 · 0.2.1
 
 插件基于用户提供的鲸鱼娘 v6 同人素材，可在本机预览分层呼吸、检查补画、编辑单图动作，或从插件接口控制角色。
 
 正面木偶使用 WebGL 2 和 Canvas 2D，独立运行，无需 Cubism Editor 或 SDK。包内无 `.moc3` 及 `.model3.json`。本插件为非官方社区同人作品（与 DeepSeek 官方无关），代码与素材均按 MIT License 开源，详见 [LICENSE](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE) 与 [LICENSE-ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。
+
+## 0.2.1 修复：Electron 安装改为直连下载（不再依赖 npm）
+
+- 0.2.0 的桌面组件安装走 `npm install`，而 `desktop/package-lock.json` 的 `resolved` 指向 npmmirror；本机 npm registry 不是 npmmirror 时，npm 12 会把它们当“remote 包”拒绝（`Fetching packages of type "remote" have been disabled`）→ 改为**直连下载 Electron 官方 ZIP 并解压**（`desktop/install-electron.mjs`），**不再依赖 npm、不再带 lockfile**。
+- 下载源自动回退：`npmmirror.com/mirrors/electron` → `registry.npmmirror.com/-/binary/electron` → `github.com/electron/electron/releases/download`；`WHALE_ELECTRON_MIRROR` 可指定自定义源。ZIP 约 150 MB、解压后约 360 MB（1–3 分钟），挂件会显示下载百分比。
+- 已安装的桌面组件（`desktop/node_modules/electron/dist/electron.exe` 存在）直接复用；挂件「启动桌宠」、`desktop/start.cmd`、`npm --prefix desktop start` 走同一安装器。`desktop/package-lock.json` 已移除，`files` 白名单加入 `desktop/install-electron.mjs`。
+- 实测（2026-12-26 本机）：临时桌面目录从 npmmirror 下载 `electron-v45.8.2-win32-x64.zip` 151.3 MB / 32.3 s → 解压 357.7 MB → `electron.exe` 可运行；`npm test` 95/95。
 
 ## 0.2.0 DSH 界面挂件 + 自动启动桌宠（零配置）
 
 启用插件后，DSH 页面**右下角会出现 🐳 按钮**（注入式浮动挂件，仿 dsh-whale-widget 的注入方式；Web 与桌面端都生效）。点开即可：
 
 - 看到 **桌宠** 与 **控制桥** 状态；按钮：**启动桌宠 / 停止桌宠 / 打开演示页 / 刷新**。
-- **无需写任何配置**：控制桥默认开在 `127.0.0.1:8765`；Windows 上启用插件后**自动启动桌面悬浮窗**——若本机还没有 Electron，首次会自动 `npm install` 下载一次（约 370 MB，之后离线可用；可用 `WHALE_ELECTRON_MIRROR` 覆盖镜像）。桌宠默认连本机控制桥，AI 的表情/视角/动作/位移指令会实时同步到桌面角色。
+- **无需写任何配置**：控制桥默认开在 `127.0.0.1:8765`；Windows 上启用插件后**自动启动桌面悬浮窗**——若本机还没有 Electron，0.2.1 起首次会自动直连下载 Electron 官方 ZIP 并解压（约 150 MB、解压后约 360 MB，不依赖 npm；可用 `WHALE_ELECTRON_MIRROR` 覆盖镜像；之后离线可用）。桌宠默认连本机控制桥，AI 的表情/视角/动作/位移指令会实时同步到桌面角色。
 - 桌宠已运行（例如你已手动用 [`desktop/start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd) 启动）时不会重复拉起；插件停用/宿主退出时只关闭本插件拉起或接管的桌宠，不动外部手动启动的。
 - 想关掉自动启动：在 profile 的 [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml) 里覆盖本插件行 `config: { autoStartDesktop: false }`；临时全关设环境变量 `WHALE_DESKTOP_DISABLE=1`。桥端口/主机可用同处 `bridgePort` / `bridgeHost` 覆盖（`bridgePort: 0` 随机，`false` / `null` 关闭；环境变量 `DSH_WHALE_BRIDGE_PORT` 也可）。
 - 挂件不保存配置、不写用户数据；所有操作走宿主路由 `/dsh-whale-live2d/api/*`（Host 回环/受信 + 跨站拒绝 + 写操作仅回环，见 [安全说明](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md#安全说明)）。
@@ -216,13 +223,13 @@ whale.playSequence(clip);
 
 **要求**：DSH `0.2.2-rc.5` 实测（[`package.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/package.json) 声明 `engines.dsh: ">=0.2.2-rc.5"`；0.3 / 0.4 未实测）。插件本体零 npm 依赖、无构建脚本，从 npm 或 GitHub 安装都不需要允许构建脚本（allowBuilds）。**发布渠道**：npm 包 `dsh-whale-live2d` 与 GitHub 仓库 `luodenghua327/dsh-whaleLive2D` 内容一致（同一 `files` 白名单），任选其一安装即可。
 
-**方式 A（DSH Desktop / Web 界面）**：插件页 → **添加插件** → **安装第三方插件** → 填 `dsh-whale-live2d`（npm 包名，推荐；发布不足 24 小时时填 `dsh-whale-live2d@0.2.0`）或 `github:luodenghua327/dsh-whaleLive2D`（或完整仓库 URL）→ 安装 → 启用；安装/启用后重启 DSH 或按页面提示激活。
+**方式 A（DSH Desktop / Web 界面）**：插件页 → **添加插件** → **安装第三方插件** → 填 `dsh-whale-live2d`（npm 包名，推荐；发布不足 24 小时时填 `dsh-whale-live2d@0.2.1`）或 `github:luodenghua327/dsh-whaleLive2D`（或完整仓库 URL）→ 安装 → 启用；安装/启用后重启 DSH 或按页面提示激活。
 
 **方式 B（CLI）**：
 
 ```sh
 dsh plugin --profile <profile> add dsh-whale-live2d                       # npm 包（推荐）
-dsh plugin --profile <profile> add dsh-whale-live2d@0.2.0                 # 刚发布不足 24 小时时写版本号（PNPM 会静默跳过 24h 内的新版本）
+dsh plugin --profile <profile> add dsh-whale-live2d@0.2.1                 # 刚发布不足 24 小时时写版本号（PNPM 会静默跳过 24h 内的新版本）
 dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D   # 或从 GitHub 源码安装
 dsh --profile <profile> --dump-config     # 应看到 "# == dsh-whale-live2d" 这一层
 ```
@@ -251,13 +258,13 @@ dsh --profile <profile> --dump-config     # 应看到 "# == dsh-whale-live2d" �
 
 **局限（如实）**
 - 跨平台：工具、演示页、MCP 在 Windows / macOS / Linux 都可用（Node ≥18）；桌面悬浮窗仅 Windows（Electron）；macOS / Linux 上挂件仍显示状态并提示“仅 Windows”。
-- 自动安装 Electron 需要 PATH 上有 Node.js（含 npm）；DSH 桌面的内置运行时不含 npm，没有 npm 时挂件会给出提示，可改为先手动运行 [`desktop/start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd)。
+- 自动安装 Electron 只需 PATH 上有 Node.js（0.2.1 起不再需要 npm；DSH 桌面内置运行时不含 npm 也能装）；下载约 150 MB（解压后约 360 MB），失败时挂件会显示原因与日志，可重试或手动运行 [`desktop/start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd)。
 - 没有 DSH 内嵌 UI / 侧栏入口；要在 DSH 页面里直接看到角色，目前请用独立演示页或桌面悬浮窗。
 - 头部按压为点按触发、自动回弹；不是“按住保持”（与参考的 dsh-whale-widget 不同，出处见 [致谢与出处](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md#致谢与出处)）。
 
 ## 其他宿主 / 直接引用（pilosa / 旧 lfai 等）
 
-需要时也可把本目录放入项目的插件目录（例如 `plugins/dsh-whale-live2d/`），按宿主的插件装载方式加载。插件核心零 npm 依赖；Windows 桌面悬浮窗为可选组件（见下文，需要 Electron，首次需联网安装一次）。
+需要时也可把本目录放入项目的插件目录（例如 `plugins/dsh-whale-live2d/`），按宿主的插件装载方式加载。插件核心零 npm 依赖；Windows 桌面悬浮窗为可选组件（见下文，需要 Electron；0.2.1 起首次自动直连下载安装，约 150 MB）。
 
 ```js
 import { apply } from './plugins/dsh-whale-live2d/src/index.mjs';
@@ -380,7 +387,7 @@ npm run demo            # 或 node scripts/serve-demo.mjs 8765
 
 1. `npm run demo`（或 `node scripts/serve-demo.mjs 8765`），浏览器打开 `http://127.0.0.1:8765/`；启动桌面悬浮窗（默认连接 `http://127.0.0.1:8765`）。
 2. 用任意 MCP 客户端连接 `node mcp/server.mjs --bridge http://127.0.0.1:8765`，调用 `whale_set_transform {"x":30,"y":25,"rotation":90}`：网页/桌面角色整体真实旋转 90°并平移；调用 `whale_set_transform {"x":100,"y":100,"rotation":135}`：头部被夹取仍完整留在舞台/窗口内，身体/裙摆/尾巴超出被裁切；调用 `whale_nudge_transform {"drotation":45}` 可连续调整；调用 `whale_play_motion {"name":"spin"}` 或 `whale_play_sequence {"preset":"hop"}` 播放预制动画。
-3. 自动化：`node test/transform.test.mjs`（T1–T5 几何/控制器/page-drag）与插件全套 `node --test test/*.test.mjs`（71/71）；端到端 `node work\w8-live2d\cdp-transform-e2e.mjs`（MCP→桥→Headless Edge 网页，16/16）与 `node work\w8-live2d\electron-mcp-e2e.mjs`（MCP→桥→Electron 桌面悬浮窗，27/27），桌面断言含：头部锚点稳定、90°/135° 旋转时窗口扩为 640×360 / 708×708 且整张旋转画布完整在窗口内（不被小窗裁切）、平移为窗口移动、头部始终在屏幕工作区、复位回 360×640 基础位置、预制动作/姿态序列可触发；证据 `work\w8-live2d\transform-e2e-results.json`、`electron-mcp-e2e-results.json` 及截图。
+3. 自动化：`node test/transform.test.mjs`（T1–T5 几何/控制器/page-drag）与插件全套 `node --test test/*.test.mjs`（当时 71/71；现共 95 项）；端到端 `node work\w8-live2d\cdp-transform-e2e.mjs`（MCP→桥→Headless Edge 网页，16/16）与 `node work\w8-live2d\electron-mcp-e2e.mjs`（MCP→桥→Electron 桌面悬浮窗，27/27），桌面断言含：头部锚点稳定、90°/135° 旋转时窗口扩为 640×360 / 708×708 且整张旋转画布完整在窗口内（不被小窗裁切）、平移为窗口移动、头部始终在屏幕工作区、复位回 360×640 基础位置、预制动作/姿态序列可触发；证据 `work\w8-live2d\transform-e2e-results.json`、`electron-mcp-e2e-results.json` 及截图。
 
 4. 在项目根目录运行 `node work\w8-live2d\electron-rotation-frames.mjs`，用独立测试窗采集切换期间的画布边界和桌面像素。原 27 项检查保留，单次刷新中出现的旧布局、残帧、空白和回跳由这项补充测试检查。
 
@@ -390,7 +397,7 @@ npm run demo            # 或 node scripts/serve-demo.mjs 8765
 
 **右键原生菜单**：置顶显示（开关）、表情（12 项）、动作（6 项）、视角（基础/大角度/转身）、姿态动画（6 个预设 + 停止）、大小（小 280 / 中 360 / 大 450 宽）、回到右下角、重置角色、退出。
 
-启动方式：双击 [`desktop/start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd)（需 PATH 上有 Node ≥ 18 与 npm；首次自动联网安装 Electron，约 370 MB，之后离线运行）；或在插件根目录执行 `npm --prefix desktop start`。细节见 [desktop/README.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/README.md)。桌面悬浮窗是可选组件，不影响插件核心零依赖与既有网页演示。
+启动方式：双击 [`desktop/start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd)（需 PATH 上有 Node ≥ 18；0.2.1 起首次自动直连下载 Electron 官方 ZIP 并解压，约 150 MB、解压后约 360 MB，不依赖 npm；之后离线运行）；或在插件根目录执行 `npm --prefix desktop start`。细节见 [desktop/README.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/README.md)。桌面悬浮窗是可选组件，不影响插件核心零依赖与既有网页演示。
 
 URL 参数可用于截图：`?expression=angry`、`?view=turn_back`、`?lookX=0.5&lookY=-0.3`、`?mouthOpen=1`、`?talking=1`、`?blink=1`、`?motion=spin`、`?t=1.0`（固定时间）、`?idle=0`、`?panel=0`（隐藏面板）。带预设参数时页面不跟随控制桥，加 `&bridge=1` 可以恢复跟随。
 
@@ -428,7 +435,7 @@ npm test
 
 正面待机测试还检查补画尺寸和顺序、脚底锚点、局部弯曲、手腕跟随、眨眼过渡、循环边界、极限姿态下的网格方向及单图动作和木偶模式的切换。
 
-说明：其它小节提到的 `work\w8-live2d\...` 端到端脚本（CDP / Electron 像素级）是原 lfai 工程的开发期脚本，未随本仓库发布（原工程已改名/移出）；本仓库自带 `test/` 单测（`npm test`、72 项）与 `demo/` 页面，`node --test test/*.test.mjs` 可直接复跑。
+说明：其它小节提到的 `work\w8-live2d\...` 端到端脚本（CDP / Electron 像素级）是原 lfai 工程的开发期脚本，未随本仓库发布（原工程已改名/移出）；本仓库自带 `test/` 单测（`npm test`、95 项）与 `demo/` 页面，`node --test test/*.test.mjs` 可直接复跑。
 
 ## 安全说明
 
@@ -445,12 +452,14 @@ npm test
 - **npm 发布**（2026-12-26）：`dsh-whale-live2d@0.1.8` 于 20:33 首次上线（tarball SHA1 `19616bb8d1fd5d2c32687082435b8e0204d25d2b`，37,076,866 B）；`0.1.9` 为修复 README/文档绝对链接后重发；`0.2.0` 为 DSH 界面挂件 + 自动启动桌宠版（当前 `latest`，2026-12-26 晚发布；npmmirror 待同步后生效）。隔离 profile `npm-test` 用 `dsh plugin --profile npm-test add dsh-whale-live2d@0.1.8` 安装（5.7 s），`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动后 `/api/state` 返回 `toolRegistered: true`、演示页 200、跨站 `Origin` 403。注：发布不足 24 小时时 `dsh plugin add dsh-whale-live2d` 会被 PNPM 跳过，需写 `dsh-whale-live2d@0.2.0`。
 - **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-link add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == dsh-whale-live2d` 层与 `config: {}`；在 profile 的 [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml) 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
 - **GitHub 直装实测**（2026-12-26，隔离 `DSH_HOME` + 新 profile）：命名对齐前（`lfai-whale-live2d`）与命名对齐后（`dsh-whale-live2d`）均用 `dsh plugin --profile <新 profile> add github:luodenghua327/dsh-whaleLive2D` 安装成功（pnpm 11.28.5）；对齐后装入 `dsh-whale-live2d` 文件（含 `desktop/` 源码与 `demo/screenshots/`，不含 `desktop/node_modules`）；`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后桥 `GET /api/state` 返回 `toolRegistered: true`、`GET /` 演示页 200、跨站 `Origin` 请求 403。
-- **自动化**：`node --test test/*.test.mjs` 共 92 项全部通过（含控制桥安全栅栏 F1–F10、挂件安全栅栏 P1–P7、桌面管理 M1–M8、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；[`demo/待机与补画.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html) 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
+- **自动化**：`node --test test/*.test.mjs` 共 95 项全部通过（含控制桥安全栅栏 F1–F10、挂件安全栅栏 P1–P7、桌面管理 M1–M8、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；[`demo/待机与补画.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html) 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
 - **命名对齐（2026-12-26 晚）**：发布包、DSH 层 id、工具名、桌面组件、版权行统一为 `dsh-whale-live2d`（仓库名保持 `dsh-whaleLive2D`；[`pilosa.plugin.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/pilosa.plugin.json) 的 id/command 同步；服务回退 pilosa → lfai → tools）；素材来源改为作者本人确认（AI 绘制 + 人工补全；非独立核实）；本机路径清理为 `%USERPROFILE%`；仓库目录改为 `D:\LinuxForAi\dsh-whale-live2d`。
 - **收尾加固（2026-12-26 晚）**：[`docs/DETAIL*.md`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/docs) 写成完整详情页（头图 [`preview.svg`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/preview.svg)）；[`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)、[`README.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md)、[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)、[`ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md) 增加“角色题材与来源”（社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象；参考过社区资料与 aigengtu 三视图，其中部分社区图标注 CC BY-NC-SA 4.0；**未直接使用站点图片**；角色题材与参考图第三方权利未逐一核实；素材为作者本人 AI 绘制/补全，作者确认）；清理本机路径（改为 `%USERPROFILE%`）；[`pilosa.plugin.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/pilosa.plugin.json) 进包；控制桥加远端回环校验、请求体上限、静态路径前缀分隔符；[`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)/[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)/[`desktop/README.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/README.md) 的转义反引号清理；Release 资产按新 commit 重新打包。
 - **链接修复（2026-12-26 晚）**：README 与随包文档里的文件、图片、锚点引用全部改为绝对 GitHub 链接（`https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/...`；GitHub、npm 包页、DSH 详情页 / dshmarket 等渲染处都可点）；目录改为可点击列表、截图表格加源文件链接；[`docs/DETAIL.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.md) / [`docs/DETAIL.zh.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.zh.md) 的头图 `preview.svg` 保持相对路径（DSH 详情页按包内相对路径解析）。已随 0.1.9 发布同步到 npm 包页。
 - **0.2.0 挂件与自动启桌宠实测**（2026-12-26，隔离 `DSH_HOME` + profile `dsh-final` link 本仓库；`WHALE_DESKTOP_USER_DATA` 隔离）：启动后 web index 注入 `/dsh-whale-live2d/client.js`；`GET /dsh-whale-live2d/api/status` 返回 `ok: true`、`bridge` 63997、`desktop: { supported: true, installed: true, running: true, pid, owner: "dsh-whale-live2d-plugin" }`（**自动启动桌宠成功**；Electron 4 进程、`instance.json` 就位）；页面 200、`client.js`/`icon` 200；`POST /api/desktop {action:"stop"}` → 200 `running: false`、Electron 进程归零、`error` 为空。挂件在浏览器里的实际渲染/点击未用 headless 验证（本机 headless Edge `--dump-dom` 卡住，未出结果）；由用户 DSH 界面确认。
-- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `dsh-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin PR #26846 的合并（已提、gate 等仓库满 1 天自动重跑）；dshmarket 安装本包（npm 源，0.2.0 挂件）未单独实测；Electron 在本机未预装环境下的自动下载安装（本机 `desktop/node_modules` 已预装，自动安装路径未实际触发）；DSH 桌面端（Electron 壳）内的挂件显示未在本机验证（隔离实测为 web 模式）。
+- **0.2.1 安装器实测**（2026-12-26 晚）：`desktop/install-electron.mjs` 在临时桌面目录从 `npmmirror.com/mirrors/electron` 下载 `electron-v45.8.2-win32-x64.zip` 151.3 MB（32.3 s）→ 解压 357.7 MB → `electron.exe` 可运行；`npm test` 95/95（新增 `test/electron-install.test.mjs` E1–E4：纯函数、本地 HTTP 假 ZIP 安装/进度/跳过、换源、全失败；`desktop-manager` M2/M8 改为安装器路径）。0.2.0 的 `dsh` 隔离 profile 自动启动桌宠实测覆盖 manager 的真实 spawn 路径。
+
+- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `dsh-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin PR #26846 的合并（已提、gate 等仓库满 1 天自动重跑）；dshmarket 安装本包（npm 源，0.2.0 挂件）未单独实测；Electron 在干净 profile 下由挂件自动下载安装的整链路（0.2.1 安装器已在本机临时目录实测直连下载/解压/运行；manager 真实 spawn 路径由 0.2.0 隔离实测覆盖；干净 profile 首装未单独实测）；DSH 桌面端（Electron 壳）内的挂件显示未在本机验证（隔离实测为 web 模式）。
 
 ## 致谢与出处
 
