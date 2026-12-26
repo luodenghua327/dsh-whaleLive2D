@@ -74,18 +74,19 @@ test('状态变更通知', () => {
   assert.deepEqual(seen, [['setView', 'angle_look_up']]);
 });
 
-test('pilosa / 旧 lfai apply：注册服务与指令，enabled=false 不注册，默认不开桥', () => {
+test('pilosa / 旧 lfai apply：注册服务与指令，enabled=false 不注册，bridgePort:false 不开桥', () => {
   const provided = {};
   const registered = [];
+  const noBridge = { bridgePort: false, autoStartDesktop: false };
   const ctx = { provide: (k, v) => { provided[k] = v; }, pilosa: { tools: { register: (t) => registered.push(t) } } };
-  const api = apply(ctx, {});
+  const api = apply(ctx, noBridge);
   assert.equal(provided[SERVICE_NAME], api);
   assert.equal(registered[0].name, 'dsh-whale-live2d__invoke');
   assert.equal(api.bridge, undefined);
   assert.equal(apply({}, { enabled: false }), undefined);
   // 旧 lfai 宿主（ctx.lfai.tools）仍兼容
   const legacy = [];
-  apply({ provide: () => {}, lfai: { tools: { register: (t) => legacy.push(t) } } }, {});
+  apply({ provide: () => {}, lfai: { tools: { register: (t) => legacy.push(t) } } }, noBridge);
   assert.equal(legacy[0].name, 'dsh-whale-live2d__invoke');
 });
 

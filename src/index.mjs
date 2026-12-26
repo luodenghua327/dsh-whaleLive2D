@@ -6,8 +6,10 @@
 // 零 npm 依赖。provide 先行；读取未 inject 的服务走 try/catch + ctx.reflect.get 兜底。
 //
 // 提供服务 "whaleLive2d"：AI 可直接调用的控制 API。
-// 可选：config.bridgePort 打开本机回环 HTTP 桥（默认关闭），让浏览器演示页与插件共享同一状态；
-//       config.mcp === true 时不在 apply 内启动 MCP（MCP 由 mcp/server.mjs 独立进程运行，作为兜底通道）。
+// DSH 界面：仿 dsh-whale-widget 注入右下角浮动挂件（/dsh-whale-live2d/client.js），可启动/停止桌宠、打开演示页。
+// 零配置：控制桥默认开在 127.0.0.1:8765；Windows 上启用后自动启动桌面悬浮窗（首次自动 npm 安装 Electron）。
+// 可覆盖：config.bridgePort（false/null 关闭；0 随机端口）、config.autoStartDesktop=false、env WHALE_DESKTOP_DISABLE=1。
+//       MCP 由 mcp/server.mjs 独立进程运行，作为兜底通道。
 
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -15,11 +17,41 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, extname, sep } from 'node:path';
 import { WhaleController, METHODS, PARAM_SPEC, TRANSFORM_SPEC } from './controller.mjs';
 import { feature, FEATURE_SPECS, validateSpecs } from './feature.mjs';
+import { createDesktopManager, desktopSupported } from './desktop-manager.mjs';
+import { evaluatePanelRequest, parseTrustedHosts } from './panel-guard.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_ROOT = join(HERE, '..');
 export const SERVICE_NAME = 'whaleLive2d';
 export const TOOL_NAME = 'dsh-whale-live2d__invoke';
+export const DEFAULT_BRIDGE_PORT = 8765;
+export const PANEL_PREFIX = '/dsh-whale-live2d';
+export const PANEL_CLIENT_URL = PANEL_PREFIX + '/client.js';
+const PANEL_CLIENT_FILE = join(PLUGIN_ROOT, 'client', 'client.js');
+const PANEL_ICON_FILE = join(PLUGIN_ROOT, 'assets', 'icon.png');
+// 仿 dsh-whale-widget：桌面端 index 由安装包静态直出（dsh-app://app/），tapIndex 不生效，唯一注入通道是
+// webserver/index-inject 的结构化行；且必须是内联 script 行（script-src 行加载失败会 reject 整个 boot）。
+// 内联脚本自己建 <script src> 并吞掉 onerror —— 路由在就加载，路由不在就静默失败，绝不阻断宿主启动。
+const PANEL_ROW_TEXT = '(function(){try{var d=document.body||document.head||document.documentElement;if(!d)return;var s=document.createElement("script");s.src="' + PANEL_CLIENT_URL + '";s.onerror=function(){};d.appendChild(s)}catch(e){}})()';
+const PANEL_INDEX_TAG = '<script defer src="' + PANEL_CLIENT_URL + '"></script>';
+
+/** 控制桥端口解析：未配置默认 8765；显式 false/null 关闭；数字（0=随机端口，>0=指定端口）生效；env.DSH_WHALE_BRIDGE_PORT 可覆盖默认。 */
+export function resolveBridgePort(config = {}, env = process.env) {
+  let raw = config.bridgePort;
+  if (raw === undefined) raw = env.DSH_WHALE_BRIDGE_PORT;
+  if (raw === undefined || raw === '') return DEFAULT_BRIDGE_PORT;
+  if (raw === false || raw === null) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : DEFAULT_BRIDGE_PORT;
+}
+
+/** 是否自动启动桌面悬浮窗：默认开（仅 Windows 生效）；config.autoStartDesktop=false 或 WHALE_DESKTOP_DISABLE=1 关闭。 */
+export function resolveAutoStartDesktop(config = {}, env = process.env) {
+  if (config.autoStartDesktop === false) return false;
+  if (env.WHALE_DESKTOP_DISABLE === '1') return false;
+  return true;
+}
+
 
 export function loadModel() {
   return JSON.parse(readFileSync(join(PLUGIN_ROOT, 'runtime', 'model.json'), 'utf8'));
@@ -172,10 +204,11 @@ export function startBridge(api, { port = 0, host = '127.0.0.1' } = {}) {
     const msg = `data: ${JSON.stringify(state)}\n\n`;
     for (const c of clients) c.write(msg);
   });
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
     server.listen(port, host, () => {
       const addr = server.address();
-      resolve({ server, port: addr.port, url: `http://${host}:${addr.port}/`, close: () => { off(); for (const c of clients) c.end(); server.close(); } });
+      resolve({ server, port: addr.port, host, url: `http://${host}:${addr.port}/`, close: () => { off(); for (const c of clients) c.end(); server.close(); } });
     });
   });
 }
@@ -225,10 +258,164 @@ export function buildToolDefinition(api) {
   };
 }
 
-/** pilosa / dsh 插件入口。config = { enabled?, bridgePort?, bridgeHost? }；bridgePort 默认关闭。 */
+/** DSH 界面挂件与管理路由（仿 dsh-whale-widget）：注入 client.js、提供 /dsh-whale-live2d/ 下的状态与桌宠启停接口。 */
+function registerPanel(webServer, api, desktop, pluginCtx) {
+  const env = process.env;
+  const trustedHosts = parseTrustedHosts(env.DSH_WHALE_TRUSTED_HOSTS);
+  const disposers = [];
+  const sendJson = (res, status, body) => {
+    try {
+      res.writeHead(status, { 'content-type': MIME['.json'], 'cache-control': 'no-store' });
+      res.end(JSON.stringify(body));
+    } catch { /* ignore */ }
+  };
+  let version = '';
+  const pkgVersion = () => {
+    if (!version) {
+      try { version = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'package.json'), 'utf8')).version ?? ''; } catch { version = ''; }
+    }
+    return version;
+  };
+  const readClientJs = () => {
+    try { return readFileSync(PANEL_CLIENT_FILE, 'utf8'); } catch { return '/* dsh-whale-live2d: client.js missing */'; }
+  };
+  let iconBytes = null;
+  const readIcon = () => {
+    if (!iconBytes) {
+      try { iconBytes = readFileSync(PANEL_ICON_FILE); } catch { iconBytes = null; }
+    }
+    return iconBytes;
+  };
+  const currentBridge = () => (api.bridge && api.bridge.url ? { url: api.bridge.url, port: api.bridge.port, host: api.bridge.host || '127.0.0.1' } : null);
+  const statusBody = () => ({
+    ok: true,
+    version: pkgVersion(),
+    platform: process.platform,
+    bridge: currentBridge(),
+    bridgeError: api.bridgeError || null,
+    desktop: desktop.status(),
+  });
+  // 三层校验：① 本插件自己的轻量校验（panel-guard）；② 宿主 connection.requestRejection（含浏览器鉴权 401），
+  // 返回 falsy 放行、数字为拒绝状态码，抛异常按拒绝处理（fail-closed）；③ 宿主栅栏不可用则只靠 ①。
+  const guarded = (handler) => async (req, res) => {
+    try {
+      const verdict = evaluatePanelRequest({
+        method: req.method,
+        host: req.headers.host || '',
+        origin: req.headers.origin,
+        secFetchSite: req.headers['sec-fetch-site'],
+        remoteAddress: req.socket && req.socket.remoteAddress,
+        trustedHosts,
+      });
+      if (!verdict.ok) return sendJson(res, verdict.status, { ok: false, error: { code: verdict.code } });
+      const conn = readOptionalService(pluginCtx, 'connection');
+      if (conn && typeof conn.requestRejection === 'function') {
+        let code;
+        try {
+          code = conn.requestRejection(req);
+          if (code && typeof code.then === 'function') code = await code;
+        } catch { code = 403; }
+        if (code !== undefined && code !== null && code !== false) {
+          const st = typeof code === 'number' ? code : 403;
+          return sendJson(res, st, { ok: false, error: { code: st === 401 ? 'unauthorized' : 'forbidden' } });
+        }
+      }
+      return await handler(req, res);
+    } catch (e) {
+      if (!res.headersSent) return sendJson(res, 500, { ok: false, error: { code: 'internal', message: String(e && e.message ? e.message : e) } });
+      try { res.end(); } catch { /* ignore */ }
+    }
+  };
+  const add = (path, handler) => {
+    try {
+      const off = webServer.register({ kind: 'exact', path, handler: guarded(handler) });
+      if (typeof off === 'function') disposers.push(off);
+    } catch (e) { api.panelError = String(e && e.message ? e.message : e); }
+  };
+  // 挂件脚本与图标
+  add(PANEL_CLIENT_URL, (req, res) => {
+    res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(readClientJs());
+  });
+  add(PANEL_PREFIX + '/icon.png', (req, res) => {
+    const bytes = readIcon();
+    if (!bytes) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+    res.end(bytes);
+  });
+  // 状态：桌宠 / 控制桥 / 版本
+  add(PANEL_PREFIX + '/api/status', (req, res) => sendJson(res, 200, statusBody()));
+  // 桌宠启停：start 最多等 400ms 就返回（首次装 Electron 可能数分钟，挂件轮询 installing/starting）；stop 等进程退出后返回。
+  add(PANEL_PREFIX + '/api/desktop', async (req, res) => {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: { code: 'method_not_allowed' } });
+    let raw = '';
+    let tooLarge = false;
+    for await (const chunk of req) {
+      if (tooLarge) continue;
+      raw += chunk;
+      if (raw.length > 4096) { tooLarge = true; raw = ''; }
+    }
+    if (tooLarge) return sendJson(res, 413, { ok: false, error: { code: 'payload_too_large' } });
+    let body = {};
+    try { body = raw ? JSON.parse(raw) : {}; } catch { return sendJson(res, 400, { ok: false, error: { code: 'bad_json' } }); }
+    const action = body && body.action;
+    if (action === 'start') {
+      const bridgeUrl = api.bridge && api.bridge.url ? String(api.bridge.url).replace(/\/+$/, '') : '';
+      const pending = desktop.start({ bridgeUrl }).catch((e) => { api.desktopError = String(e && e.message ? e.message : e); });
+      await Promise.race([pending, new Promise((r) => setTimeout(r, 400))]);
+      return sendJson(res, 200, { ok: true, desktop: desktop.status() });
+    }
+    if (action === 'stop') {
+      await desktop.stop();
+      return sendJson(res, 200, { ok: true, desktop: desktop.status() });
+    }
+    return sendJson(res, 400, { ok: false, error: { code: 'bad_action' } });
+  });
+  // Web 形态再插一次 <script defer>（桌面端靠 index-inject 行；两条并存时由 PANEL_CLIENT_URL 去重 + 客户端守卫防重复初始化）。
+  if (typeof webServer.tapIndex === 'function') {
+    try {
+      const off = webServer.tapIndex((html) => {
+        if (typeof html !== 'string' || html.includes(PANEL_CLIENT_URL)) return html;
+        return html.includes('</body>') ? html.replace('</body>', PANEL_INDEX_TAG + '</body>') : html + PANEL_INDEX_TAG;
+      });
+      if (typeof off === 'function') disposers.push(off);
+    } catch (e) { api.panelError = String(e && e.message ? e.message : e); }
+  }
+  if (pluginCtx && typeof pluginCtx.effect === 'function') {
+    try {
+      pluginCtx.effect(() => () => { for (const d of disposers) { try { d(); } catch { /* ignore */ } } });
+    } catch { /* ignore */ }
+  }
+}
+
+/** dsh 插件入口。config = { enabled?, bridgePort?, bridgeHost?, autoStartDesktop? }；全部可选（零配置即可用）。 */
 export function apply(ctx, config = {}) {
   if (config.enabled === false) return undefined;
+  const env = process.env;
   const api = createWhaleLive2d({ enabled: true });
+  const desktop = createDesktopManager({ root: PLUGIN_ROOT });
+  api.desktop = desktop;
+
+  // ① 注入行最先注册（此时还没有任何服务）：桌面端注入表在宿主启动时一次性收集，晚于收集就永远进不了界面。
+  if (ctx && typeof ctx.on === 'function') {
+    try {
+      const offRow = ctx.on('webserver/index-inject', (table) => {
+        try {
+          if (!Array.isArray(table)) return;
+          for (const row of table) {
+            if (!row) continue;
+            if (row.src === PANEL_CLIENT_URL) return;
+            if (typeof row.text === 'string' && row.text.includes(PANEL_CLIENT_URL)) return;
+          }
+          table.push({ kind: 'script', placement: 'body', text: PANEL_ROW_TEXT });
+        } catch { /* ignore */ }
+      });
+      if (typeof offRow === 'function') {
+        try { ctx.effect(() => () => { try { offRow(); } catch { /* ignore */ } }); } catch { api.rowDisposer = offRow; }
+      }
+    } catch { /* ignore */ }
+  }
+
   // cordis fiber ctx：provide 先行（provide 后才能读 ctx.whaleLive2d）；无 provide 的旧 mock 走赋值。
   if (ctx && typeof ctx === 'object') {
     if (typeof ctx.provide === 'function') {
@@ -275,14 +462,34 @@ export function apply(ctx, config = {}) {
       } catch { /* ignore */ }
     }
   }
-  // 本机控制桥默认关闭：只有显式给数字端口（或数字字符串）才启动。
-  if (config.bridgePort !== undefined && config.bridgePort !== null && config.bridgePort !== false) {
-    api.bridgeReady = startBridge(api, { port: Number(config.bridgePort) || 0, host: config.bridgeHost ?? '127.0.0.1' });
-    api.bridgeReady.then((b) => { api.bridge = b; }).catch((e) => { api.bridgeError = String(e?.message ?? e); });
+  // 本机控制桥：默认开 127.0.0.1:8765（零配置；挂件演示页与桌宠同步都靠它）；显式 false/null 关闭；数字指定端口（0=随机）。
+  const bridgePort = resolveBridgePort(config, env);
+  const bridgeHost = config.bridgeHost ?? '127.0.0.1';
+  if (bridgePort !== null) {
+    api.bridgeReady = startBridge(api, { port: bridgePort, host: bridgeHost });
+    api.bridgeReady.then((b) => { api.bridge = b; }, (e) => { api.bridgeError = String(e?.message ?? e); });
   }
-  // 真 cordis：把工具注销挂到插件 fiber 生命周期，禁用/重载时自动注销，避免旧工具残留在模型工具表。
+  // DSH 界面挂件与管理路由（仿 dsh-whale-widget）：等 webServer 就绪后注册。
+  if (ctx && typeof ctx.inject === 'function') {
+    try {
+      const fiber = ctx.inject(['webServer'], (sub) => {
+        try { registerPanel(sub.webServer, api, desktop, ctx); } catch (e) { api.panelError = String(e?.message ?? e); }
+      });
+      if (fiber && typeof fiber.then === 'function') fiber.then?.(() => {}, () => {});
+    } catch (e) { api.panelError = String(e?.message ?? e); }
+  }
+  // Windows 上启用后自动启动桌面悬浮窗（首次自动安装 Electron）；可 config.autoStartDesktop=false 或 WHALE_DESKTOP_DISABLE=1 关闭。
+  if (resolveAutoStartDesktop(config, env) && desktopSupported()) {
+    const kick = () => {
+      const bridgeUrl = api.bridge && api.bridge.url ? String(api.bridge.url).replace(/\/+$/, '') : '';
+      desktop.start({ bridgeUrl }).catch((e) => { api.desktopError = String(e?.message ?? e); });
+    };
+    if (api.bridgeReady) api.bridgeReady.then(kick, kick); else kick();
+  }
+  // 真 cordis：把工具注销与桌宠清理挂到插件 fiber 生命周期，禁用/重载时自动注销、不残留孤儿桌宠。
   if (ctx && typeof ctx.effect === 'function') {
     try { ctx.effect(() => () => { try { api.unregisterTool?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
+    try { ctx.effect(() => () => { try { desktop.dispose(); } catch { /* ignore */ } }); } catch { /* ignore */ }
   }
   return api;
 }
