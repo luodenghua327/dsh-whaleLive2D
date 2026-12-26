@@ -1,7 +1,7 @@
 # 素材来源清单
 
 标记说明：
-- **原有**：来自素材提供方交付的 `DeepSeek-Whale-Live2D` v6 交付包 `交付_v6/layers/`（本机交付路径 `D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers`，非公开路径），字节未改。
+- **原有**：来自作者本人的 `DeepSeek-Whale-Live2D` v6 交付包 `交付_v6/layers/`（本机交付路径 `D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers`，不随仓库发布），字节未改。
 - **补全**：在原有图层上拆分或修补得到，用于补齐原素材缺失的部分。
 - **新增**：本次新制作，原素材中不存在。
 
@@ -109,6 +109,7 @@ preview_expr.py 用 Pillow 按 runtime/model.json 生成 12 个静态表情的�
 ## 许可、出处与权利主张
 
 - 本插件代码与美术素材按 **MIT License** 发布，见 [LICENSE](LICENSE)；素材与授权说明见 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。角色为非官方社区同人形象，与 DeepSeek 官方无关，未获得官方授权或背书。
-- `原有` 素材直接取自 `D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers`（字节未改），由素材提供方/贡献者提供；据其自述，角色美术素材由贡献者使用 AI 图像生成工具生成，并在此基础上完成补全、拆分与新增（仅按自述记录，不构成法律结论）。本清单保留上述来源路径与标记以便追溯。
+- `原有` 素材为作者本人 `DeepSeek-Whale-Live2D` v6 交付包中的 `交付_v6\layers`（本机交付路径 `D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers`，不随仓库发布；字节未改）；补全、拆分与新增素材由作者本人完成。作者本人（仓库维护者）确认：角色美术素材由作者使用 AI 图像生成工具绘制，并在此基础上完成补全、拆分与新增（非独立核实，不构成法律结论）。本清单保留上述来源路径与标记以便追溯。
+- 角色题材与来源：角色为社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象，没有唯一标准人设；制作时参考过社区公开资料（社区资产库与 aigengtu.com 的大肥鱼三视图；该资料页把部分社区形象标注为 CC BY-NC-SA 4.0，并注明按非商业同人处理、不构成商业授权）。**本插件未直接使用上述站点的图片文件**；原始层来自作者本人交付包（19 个分层 PNG 与交付一致），补画与新增为作者本人所为。MIT 仅覆盖作者有权许可的部分；角色题材与参考图的第三方权利未逐一核实，不构成法律结论；权利人可按 takedown 流程提出，核实后替换或移除。详见 PROVENANCE.md。
 - 0.1.6 头部按压的出处：动作与手感参考 `dsh-whale-widget` v0.4.2（MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License），沿用下压比例（0.88 高 / 1.05 宽）、底部支点与 0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 回弹手感；未引入参考项目的图片、声音或程序文件。参考项目交互为“按住保持压扁、松开回弹”，与本插件的点按触发不同。详见 README「致谢与出处」。
 - 如认为本插件中的素材侵犯了你的权利，请在发布仓库开 issue（或通过发布页提供的联系方式）说明**文件名**与**依据**；核实后会立即替换或移除，不附加其它条件。也欢迎提供可自由再分发的替代素材。

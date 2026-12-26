@@ -4,7 +4,7 @@
 
 ## What you get after enabling
 
-- A model-callable tool, `lfai-whale-live2d__invoke` (`{ method, args }`), that sets expression, view, mouth, gaze, motion, position/rotation and plays pose sequences. Every change is local in-memory state: the tool does not read or write files, start processes, or make network requests.
+- A model-callable tool, `dsh-whale-live2d__invoke` (`{ method, args }`), that sets expression, view, mouth, gaze, motion, position/rotation and plays pose sequences. Every change is local in-memory state: the tool does not read or write files, start processes, or make network requests.
 - A cordis service, `ctx.whaleLive2d`, exposing the same control API to other plugins.
 - **No DSH Web UI panel is injected**, so the character is not shown inside the chat page. To see it, start one of these separately:
   - Offline demo page: `npm run demo` → `http://127.0.0.1:8765/` (zero dependencies, Node >= 18); or open the bundled `demo/待机与补画.html` / `demo/姿态动画室.html` from the GitHub repo.
@@ -13,12 +13,12 @@
 
 ## Install / update / remove
 
-- DSH UI: Plugins → Add plugin → install a third-party plugin → `github:luodenghua327/dsh-whaleLive2D` (or the release tarball `lfai-whale-live2d.tgz`).
-- CLI: `dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D`; remove with `dsh plugin --profile <profile> remove lfai-whale-live2d`.
+- DSH UI: Plugins → Add plugin → install a third-party plugin → `github:luodenghua327/dsh-whaleLive2D` (or the release tarball `dsh-whale-live2d.tgz`).
+- CLI: `dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D`; remove with `dsh plugin --profile <profile> remove dsh-whale-live2d`.
 - Requires DSH >= 0.2.2-rc.5 (tested on 0.2.2-rc.5 only; 0.3 / 0.4 untested). Zero npm dependencies; no build scripts.
 - Full documentation, screenshots, control API table, security notes and verification record: <https://github.com/luodenghua327/dsh-whaleLive2D#readme>.
 
 ## Limits and licensing
 
 - The desktop overlay is Windows-only; on macOS / Linux use the demo page, the tool, or the MCP fallback. The character is never shown inside the DSH chat page.
-- Code and art are released under the MIT License. Head-press motion and feel are credited to `dsh-whale-widget` v0.4.2 (MeteorNOX, MIT). Asset provenance, the character-concept sources (community fan character; some community reference material is marked CC BY-NC-SA 4.0 and not reused here) and the takedown policy are in `PROVENANCE.md`, `ASSETS.md` and `LICENSE-ASSETS.md`.
+- Code and art are released under the MIT License. Head-press motion and feel are credited to `dsh-whale-widget` v0.4.2 (MeteorNOX, MIT). The art was drawn with AI tools and completed by the author (not independently verified). Asset provenance, the character-concept sources (community fan character; some community reference material is marked CC BY-NC-SA 4.0 and not reused here) and the takedown policy are in `PROVENANCE.md`, `ASSETS.md` and `LICENSE-ASSETS.md`.

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Whale Girl Live2D",
-    "description": "DeepSeek whale-girl chibi mascot for DSH: a layered puppet with front-view breathing, 12 expressions, 11 views (large-angle and turnaround), pose sequences and live transform control. Registers the lfai-whale-live2d__invoke tool so the model can set expression, view, mouth, motion, position/rotation and play pose sequences; every change updates local in-memory state only and makes no network request. The plugin does not inject a DSH Web UI panel, so the character is not shown inside the chat page: view it in the offline demo page (npm run demo) or in the optional Windows Electron overlay (desktop/start.cmd), started separately. Non-official fan work, not affiliated with DeepSeek; code and art are under the MIT license. Requires DSH >= 0.2.2-rc.5; tested on 0.2.2-rc.5 only.",
+    "description": "DeepSeek whale-girl chibi mascot for DSH: a layered puppet with front-view breathing, 12 expressions, 11 views (large-angle and turnaround), pose sequences and live transform control. Registers the dsh-whale-live2d__invoke tool so the model can set expression, view, mouth, motion, position/rotation and play pose sequences; every change updates local in-memory state only and makes no network request. The plugin does not inject a DSH Web UI panel, so the character is not shown inside the chat page: view it in the offline demo page (npm run demo) or in the optional Windows Electron overlay (desktop/start.cmd), started separately. Non-official fan work, not affiliated with DeepSeek; code and art are under the MIT license. Requires DSH >= 0.2.2-rc.5; tested on 0.2.2-rc.5 only.",
     "detail": "docs/DETAIL.md"
   }
 }

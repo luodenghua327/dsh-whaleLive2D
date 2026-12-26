@@ -164,9 +164,9 @@ whale.playSequence(clip);
 ## 目录
 
 ```text
-whale-live2d-plugin/
-  package.json          lfai 插件清单（type: module，main: src/index.mjs）
-  lfai.plugin.json      lfai 声明文件（plugin-templates.md 中的建议项，可忽略）
+dsh-whale-live2d/
+  package.json          DSH 插件清单（name: dsh-whale-live2d；dsh.bundle.patch；files 白名单）
+  pilosa.plugin.json      pilosa 客户端声明文件（plugin-templates.md 建议项；DSH 宿主忽略）
   src/index.mjs         插件入口 apply(ctx, config)；服务 whaleLive2d；本机控制桥
   src/pose-sequence.mjs    单图姿态时间轴、变换和绘制
   src/controller.mjs    控制核心 WhaleController（AI API 与 MCP 共用）
@@ -209,49 +209,49 @@ whale-live2d-plugin/
 
 ```sh
 dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D
-dsh --profile <profile> --dump-config     # 应看到 "# == lfai-whale-live2d" 这一层
+dsh --profile <profile> --dump-config     # 应看到 "# == dsh-whale-live2d" 这一层
 ```
 
-`<profile>` 换成你的 profile（例如 `web`；桌面版通常是 `desktop`）。撤销：`dsh plugin --profile <profile> remove lfai-whale-live2d`（同时移除依赖与层）。
+`<profile>` 换成你的 profile（例如 `web`；桌面版通常是 `desktop`）。撤销：`dsh plugin --profile <profile> remove dsh-whale-live2d`（同时移除依赖与层）。
 
 **方式 C（本地目录 / 离线）**：`dsh plugin --profile <profile> add <本目录绝对路径>`（以 link 方式装本目录），或按“其他宿主”一节把目录放进宿主插件目录。
 
 **说明（GitHub 安装内容）**：用 `github:` 安装时，PNPM 按 `package.json` 的 `files` 白名单打包：含 `src/`、`runtime/`、`assets/`、`mcp/`、`scripts/`、`tools/`、`locale/`、`docs/`、`test/`、`demo/`（含截图与两个离线单文件页）与 `desktop/` 源码；**不含** `desktop/node_modules`（Electron 由 `start.cmd` 首次安装）与 `.git`。完整仓库（`git clone`）另带 `.gitignore` 与提交历史。
 
 **启用后得到什么**
-- AI 工具 `lfai-whale-live2d__invoke`：`{method, args}`，可切表情、视角（大角度/转身）、嘴型、视线、动作、整体位移/旋转、播放姿态序列（方法表见 [AI 控制 API](#ai-控制-api)）。
+- AI 工具 `dsh-whale-live2d__invoke`：`{method, args}`，可切表情、视角（大角度/转身）、嘴型、视线、动作、整体位移/旋转、播放姿态序列（方法表见 [AI 控制 API](#ai-控制-api)）。
 - 服务 `ctx.whaleLive2d`（cordis `provide`；`getState()` 里的 `toolRegistered` 可自查工具是否登记成功）。
 - **不注入 DSH 网页界面**：聊天页里不会出现鲸鱼娘。角色显示走任一方式：
   1. 离线演示页：`npm run demo` → 打开 `http://127.0.0.1:8765/`（零依赖，Node ≥18）；或直接双击 `demo/待机与补画.html`、`demo/姿态动画室.html`（两个离线单文件随仓库提供）。
   2. Windows 桌面透明置顶悬浮窗：`desktop/start.cmd`（或 `npm --prefix desktop start`；可选组件，仅 Windows）。`desktop/` 源码随仓库与 `github:` 安装提供；`desktop/node_modules` 不入包，首次运行 `start.cmd` 会联网安装 Electron（约 370 MB，之后离线可用）。默认连 `http://127.0.0.1:8765` 的本机控制桥，可用 `--bridge <url>` / `--no-bridge` 调整；需先开桥（见下一条）才有 AI 同步。
   3. 打开本机控制桥（默认关闭；`GET /api/state`、`GET /api/events`、`POST /api/invoke`、`/demo/`）：在你 profile 的 `cordis.patch.yml` 里按 id 覆盖本插件行的 `config`（**不要改本仓库的 `cordis.patch.yml`**）：
      ```yaml
-     - id: lfai-whale-live2d
-       name: lfai-whale-live2d
+     - id: dsh-whale-live2d
+       name: dsh-whale-live2d
        config: { bridgePort: 8765 }
      ```
      桥只监听 `127.0.0.1`，默认拒绝浏览器跨站访问，见 [安全说明](#安全说明)。
 
-**卸载**：插件页停用/卸载，或 `dsh plugin --profile <profile> remove lfai-whale-live2d`。插件不写配置/用户数据；关闭后不再注册工具与服务。
+**卸载**：插件页停用/卸载，或 `dsh plugin --profile <profile> remove dsh-whale-live2d`。插件不写配置/用户数据；关闭后不再注册工具与服务。
 
 **局限（如实）**
 - 跨平台：工具、演示页、MCP 在 Windows / macOS / Linux 都可用（Node ≥18）；桌面悬浮窗仅 Windows（Electron）。
 - 没有 DSH 内嵌 UI / 侧栏入口；要在 DSH 页面里直接看到角色，目前请用独立演示页或桌面悬浮窗。
 - 头部按压为点按触发、自动回弹；不是“按住保持”（与参考的 dsh-whale-widget 不同，出处见 [致谢与出处](#致谢与出处)）。
 
-## 其他宿主 / 直接引用（lfai 等）
+## 其他宿主 / 直接引用（pilosa / 旧 lfai 等）
 
-需要时也可把本目录放入项目的插件目录（例如 `plugins/lfai-whale-live2d/`），按宿主的插件装载方式加载。插件核心零 npm 依赖；Windows 桌面悬浮窗为可选组件（见下文，需要 Electron，首次需联网安装一次）。
+需要时也可把本目录放入项目的插件目录（例如 `plugins/dsh-whale-live2d/`），按宿主的插件装载方式加载。插件核心零 npm 依赖；Windows 桌面悬浮窗为可选组件（见下文，需要 Electron，首次需联网安装一次）。
 
 ```js
-import { apply } from './plugins/lfai-whale-live2d/src/index.mjs';
+import { apply } from './plugins/dsh-whale-live2d/src/index.mjs';
 // apply(ctx, { bridgePort: 8765 })  可选：打开本机控制桥和演示页
 const whale = ctx.whaleLive2d;       // 或 ctx.provide 注册的服务
 ```
 
-`apply` 会把控制 API 以服务名 `whaleLive2d` 提供给宿主；宿主有工具登记接口（`ctx.tools` 或旧式 `ctx.lfai.tools`）时，还会登记低风险指令 `lfai-whale-live2d__invoke`（dsh ToolDefinition 形态：`parameters` + `output.schema` / `output.render` + `execute`）。装载时不启动外部进程、不写文件。`config.enabled === false` 时不加载；`config.bridgePort` 默认关闭（未设 / `null` / `false` 均不启动本机控制桥）。
+`apply` 会把控制 API 以服务名 `whaleLive2d` 提供给宿主；宿主有工具登记接口（`ctx.tools`、`ctx.pilosa.tools` 或旧式 `ctx.lfai.tools`）时，还会登记低风险指令 `dsh-whale-live2d__invoke`（dsh ToolDefinition 形态：`parameters` + `output.schema` / `output.render` + `execute`）。装载时不启动外部进程、不写文件。`config.enabled === false` 时不加载；`config.bridgePort` 默认关闭（未设 / `null` / `false` 均不启动本机控制桥）。
 
-本插件按 dsh / cordis 兼容形态导出：只导出命名 `apply` 与 `export const inject = []`，不导出 `default`（dsh/cordis 对带 `default` 的模块会忽略命名 `export const inject`）；`lfai` / `tools` 服务均按可选注入守卫读取，不依赖任何必需服务，可被原版 DSH 组合包挂载（隔离 profile 的 link 与 `github:` 直装均已实测；lfai profile 未单独实测，`lfai.plugin.json` 为 lfai 侧声明文件，宿主不识别时忽略）。插件分级标记为可选档：`feature` 回执固定五字段 `{ id: "WHALE-LIVE2D", tier: "optional", optional: true, defaultEnabled: false, enabled }`，`getState()` / `getFeature()` 均带该标记（`enabled` 如实反映当前配置是否启用）。
+本插件按 dsh / cordis 兼容形态导出：只导出命名 `apply` 与 `export const inject = []`，不导出 `default`（dsh/cordis 对带 `default` 的模块会忽略命名 `export const inject`）；`pilosa` / `lfai` / `tools` 服务均按可选注入守卫读取，不依赖任何必需服务，可被原版 DSH 组合包挂载（隔离 profile 的 link 与 `github:` 直装均已实测；pilosa 客户端自带插件版 `pilosa-whale-live2d` 未用本包单独实测；`pilosa.plugin.json` 为 pilosa 客户端声明文件，DSH 宿主忽略）。插件分级标记为可选档：`feature` 回执固定五字段 `{ id: "WHALE-LIVE2D", tier: "optional", optional: true, defaultEnabled: false, enabled }`，`getState()` / `getFeature()` 均带该标记（`enabled` 如实反映当前配置是否启用）。
 
 ## AI 控制 API
 
@@ -370,7 +370,7 @@ npm run demo            # 或 node scripts/serve-demo.mjs 8765
 
 ### Windows 桌面透明置顶悬浮窗（可选组件 `desktop/`）
 
-在 Windows 桌面显示透明无边框、默认置顶的鲸鱼娘悬浮窗；左键按住角色可拖动整个窗口（整个头部始终完整留在当前屏幕工作区内，身体/裙摆/尾巴可被屏幕边缘裁切，松手停留并记住位置；4px 内轻点仍触发点头回弹）。窗口不占任务栏，单实例；位置、置顶状态与大小保存在 `%APPDATA%\lfai-whale-live2d-desktop\desktop-state.json`。默认连接本机控制桥 `http://127.0.0.1:8765`（`--bridge <url>` 覆盖，`--no-bridge` 关闭），连接后聊天 AI 通过 MCP / 控制桥发出的整体位移/旋转（绕头部锚点旋转、透明窗口自动扩窗容纳整张旋转画布、位移即移窗、头部留在屏幕工作区）、表情、视角、动作与姿态序列会实时同步到悬浮窗；透明区域鼠标穿透；`WHALE_DESKTOP_USER_DATA` 可指定独立用户数据目录做隔离测试。
+在 Windows 桌面显示透明无边框、默认置顶的鲸鱼娘悬浮窗；左键按住角色可拖动整个窗口（整个头部始终完整留在当前屏幕工作区内，身体/裙摆/尾巴可被屏幕边缘裁切，松手停留并记住位置；4px 内轻点仍触发点头回弹）。窗口不占任务栏，单实例；位置、置顶状态与大小保存在 `%APPDATA%\dsh-whale-live2d-desktop\desktop-state.json`。默认连接本机控制桥 `http://127.0.0.1:8765`（`--bridge <url>` 覆盖，`--no-bridge` 关闭），连接后聊天 AI 通过 MCP / 控制桥发出的整体位移/旋转（绕头部锚点旋转、透明窗口自动扩窗容纳整张旋转画布、位移即移窗、头部留在屏幕工作区）、表情、视角、动作与姿态序列会实时同步到悬浮窗；透明区域鼠标穿透；`WHALE_DESKTOP_USER_DATA` 可指定独立用户数据目录做隔离测试。
 
 **右键原生菜单**：置顶显示（开关）、表情（12 项）、动作（6 项）、视角（基础/大角度/转身）、姿态动画（6 个预设 + 停止）、大小（小 280 / 中 360 / 大 450 宽）、回到右下角、重置角色、退出。
 
@@ -398,6 +398,8 @@ URL 参数可用于截图：`?expression=angry`、`?view=turn_back`、`?lookX=0.
 | 14_head_press.png | 点击头部后的全身压缩、回弹与复位 |
 | expr_sheet_split.png | 0.1.3 眼睛与脸分离后的 12 个表情头部预览 |
 
+> 说明：01–06、09 等早期截图摄于 0.1.3 版，画面顶部仍带旧版“仅限非商业使用”文案；0.1.6 起页面文案与素材授权已改为 MIT 开源，以 `demo/index.html`、`LICENSE-ASSETS.md` 为准。
+
 主页面的 `?rig=canvas` 可测试兼容模式。`?expression=blink` 和 `?expression=closed` 都能预览闭眼，插件 API 中的表情名仍为 `blink`。用 `?expression=sad&hairSway=1.25&handSway=0.8&tailSway=1&t=1.14` 可在同一时刻核对补画。连接本机控制桥时，主页面同步单图序列、木偶动作、手动眨眼和待机参数。双击打开的独立预览只由本地页面控制。
 
 ## 测试
@@ -406,28 +408,29 @@ URL 参数可用于截图：`?expression=angry`、`?view=turn_back`、`?lookX=0.
 npm test
 ```
 
-覆盖单图换帧时序、位置瞬移、弧线缩放、旋转、串联、播放控制、非法输入、左右眼显隐、表情眼眶、分档眨眼、原始眼睛素材完整性、控制 API（表情、两套视角、参数夹取、错误码、lfai apply、整体图像位移/旋转与边界）、dsh 兼容形态（无 default 导出、inject 声明、provide 先行、可选服务守卫、dsh ToolDefinition 工具登记与调用、bridgePort 默认关闭）、网页容器拖动移动与头部外接框边界约束（P1–P9：头部贴边即止、身体可裁切、缩窗重夹、复位、动态头部框）、整体旋转几何与旋转后头部 AABB 边界（T1–T5）、分级标记（可选档）和 MCP（初始化、工具列表、切换视角、整体变换工具、通过控制桥共享状态）。
+覆盖单图换帧时序、位置瞬移、弧线缩放、旋转、串联、播放控制、非法输入、左右眼显隐、表情眼眶、分档眨眼、原始眼睛素材完整性、控制 API（表情、两套视角、参数夹取、错误码、pilosa / 旧 lfai apply、整体图像位移/旋转与边界）、dsh 兼容形态（无 default 导出、inject 声明、provide 先行、可选服务守卫、dsh ToolDefinition 工具登记与调用、bridgePort 默认关闭）、网页容器拖动移动与头部外接框边界约束（P1–P9：头部贴边即止、身体可裁切、缩窗重夹、复位、动态头部框）、整体旋转几何与旋转后头部 AABB 边界（T1–T5）、分级标记（可选档）和 MCP（初始化、工具列表、切换视角、整体变换工具、通过控制桥共享状态）。
 
 正面待机测试还检查补画尺寸和顺序、脚底锚点、局部弯曲、手腕跟随、眨眼过渡、循环边界、极限姿态下的网格方向及单图动作和木偶模式的切换。
 
-说明：下文与其它小节提到的 `work\w8-live2d\...` 端到端脚本（CDP / Electron 像素级）位于 lfai 工作目录，不随本仓库发布；本仓库自带 `test/` 单测（`npm test`、71 项）与 `demo/` 页面，`node --test test/*.test.mjs` 可直接复跑。
+说明：其它小节提到的 `work\w8-live2d\...` 端到端脚本（CDP / Electron 像素级）是原 lfai 工程的开发期脚本，未随本仓库发布（原工程已改名/移出）；本仓库自带 `test/` 单测（`npm test`、72 项）与 `demo/` 页面，`node --test test/*.test.mjs` 可直接复跑。
 
 ## 安全说明
 
 - **默认关闭控制桥**：`bridgePort` 未设 / `null` / `false` 时不监听任何端口；开启后只监听 `127.0.0.1`（`bridgeHost` 应保持回环地址，非回环 Host 请求会被 403 拒绝）。
 - **浏览器跨站防护**（发布前加固，F1–F10 测试覆盖）：Host 必须是回环地址（防 DNS rebinding），并校验 TCP 远端为回环地址（`forbidden_remote`）；带 `Origin` 的跨站请求一律 403 `forbidden_origin`；`Origin: null` 只允许 GET（`desktop/pet.html` 以 `file://` 打开后经 SSE 读状态），`POST /api/invoke` 拒绝 `Origin: null`（防沙箱 iframe / 本机任意网页调用控制接口），请求体上限 64 KiB（超限 413 `payload_too_large`）；静态文件仅限包内路径（前缀带路径分隔符）；同源 `/demo/` 页面与不带 `Origin` 的 MCP / curl / 测试请求照常。**这不是身份认证**：同一台机器上的其它本地进程仍可调用控制桥（本机回环桥的固有限制）；不需要桥时保持关闭即可。
 - **无网络外发**：插件不发起任何出站网络请求；控制桥只在回环地址提供 `/api/*` 与 `/demo/` 静态文件；演示页素材全部内嵌或来自插件目录。
-- 工具 `lfai-whale-live2d__invoke` 只改内存里的角色状态，不读写文件、不启动进程；`risk: 'low'` 不是 DSH 0.2.2-rc.5 的工具策略字段（`ctx.tools.register` 会忽略它）；需要审批/拦截请用 DSH 自身的工具策略。
-- 桌面悬浮窗（`desktop/`）：Electron 单实例、无边框透明、默认置顶；只连本机回环桥；只读写 `%APPDATA%\lfai-whale-live2d-desktop`。
+- 工具 `dsh-whale-live2d__invoke` 只改内存里的角色状态，不读写文件、不启动进程；`risk: 'low'` 不是 DSH 0.2.2-rc.5 的工具策略字段（`ctx.tools.register` 会忽略它）；需要审批/拦截请用 DSH 自身的工具策略。
+- 桌面悬浮窗（`desktop/`）：Electron 单实例、无边框透明、默认置顶；只连本机回环桥；只读写 `%APPDATA%\dsh-whale-live2d-desktop`。
 
 ## 验证记录
 
-- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 实测提交 `6b4585d`）；Release `v0.1.8`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.8>（附 `lfai-whale-live2d.tgz`，37 MB，`npm pack` 产物，供无 npm 时的 tarball 安装/离线安装）；awesome-dsh-plugin 收录条目已备（`category: fun`，含 `tarball`，无 `npm:` 键），待仓库满 1 天后 PR 通过 gate（提前提也会在满 1 天后自动重跑）。
-- **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-test add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == lfai-whale-live2d` 层与 `config: {}`；在 profile 的 `cordis.patch.yml` 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == lfai-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
-- **GitHub 直装实测**（2026-12-26，commit `0f40532`，隔离 `DSH_HOME` + 新 profile `whale-gh2`）：`dsh plugin --profile whale-gh2 add github:luodenghua327/dsh-whaleLive2D` 成功（pnpm 11.28.5，6.9s）；装入 186 个文件（含 `desktop/` 源码与 `demo/screenshots/`，不含 `desktop/node_modules`）；`--dump-config` 显示 `# == lfai-whale-live2d, patched by ...`；启动 web profile（63994）后桥（63995）`GET /api/state` 返回 `toolRegistered: true`、`GET /` 演示页 200、跨站 `Origin` 请求 403。
+- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 命名对齐后的 0.1.8）；Release `v0.1.8`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.8>（附 `dsh-whale-live2d.tgz`，约 37 MB，`npm pack` 产物，供无 npm 时的 tarball 安装/离线安装）；awesome-dsh-plugin 收录 PR [#26846](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26846) 已提（`category: fun`，含 `tarball`，无 `npm:` 键；仓库满 1 天后 gate 自动重跑）。
+- **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-link add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == dsh-whale-live2d` 层与 `config: {}`；在 profile 的 `cordis.patch.yml` 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
+- **GitHub 直装实测**（2026-12-26，隔离 `DSH_HOME` + 新 profile）：命名对齐前（`lfai-whale-live2d`）与命名对齐后（`dsh-whale-live2d`）均用 `dsh plugin --profile <新 profile> add github:luodenghua327/dsh-whaleLive2D` 安装成功（pnpm 11.28.5）；对齐后装入 `dsh-whale-live2d` 文件（含 `desktop/` 源码与 `demo/screenshots/`，不含 `desktop/node_modules`）；`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后桥 `GET /api/state` 返回 `toolRegistered: true`、`GET /` 演示页 200、跨站 `Origin` 请求 403。
 - **自动化**：`node --test test/*.test.mjs` 共 72 项全部通过（含控制桥安全栅栏 F1–F10、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；`demo/待机与补画.html` 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
-- **收尾加固（2026-12-26 晚）**：`docs/DETAIL*.md` 写成完整详情页（头图 `preview.svg`）；`PROVENANCE.md`、`README.md`、`LICENSE-ASSETS.md`、`ASSETS.md` 增加“角色题材与来源”（社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象；参考过社区资料与 aigengtu 三视图，其中部分社区图标注 CC BY-NC-SA 4.0；**未直接使用站点图片**；角色题材与参考图第三方权利未逐一核实；素材再分发授权待权利人确认）；清理本机路径（改为 `%USERPROFILE%`）；`lfai.plugin.json` 进包；控制桥加远端回环校验、请求体上限、静态路径前缀分隔符；`PROVENANCE.md`/`LICENSE-ASSETS.md`/`desktop/README.md` 的转义反引号清理；Release 资产按新 commit 重新打包。
-- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `lfai-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin 收录 PR（仓库已推送、topic `dsh-plugin` 已加、条目含 `tarball`；PR 需等仓库满 1 天，或提前提由 gate 自动重跑）；dshmarket 对无 npm 条目（走 tarball / 整仓源码）的实际安装（未实测）；Electron 悬浮窗在干净机器上的首次安装（本机 `desktop/node_modules` 已预装）。
+- **命名对齐（2026-12-26 晚）**：发布包、DSH 层 id、工具名、桌面组件、版权行统一为 `dsh-whale-live2d`（仓库名保持 `dsh-whaleLive2D`；`pilosa.plugin.json` 的 id/command 同步；服务回退 pilosa → lfai → tools）；素材来源改为作者本人确认（AI 绘制 + 人工补全；非独立核实）；本机路径清理为 `%USERPROFILE%`；仓库目录改为 `D:\LinuxForAi\dsh-whale-live2d`。
+- **收尾加固（2026-12-26 晚）**：`docs/DETAIL*.md` 写成完整详情页（头图 `preview.svg`）；`PROVENANCE.md`、`README.md`、`LICENSE-ASSETS.md`、`ASSETS.md` 增加“角色题材与来源”（社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象；参考过社区资料与 aigengtu 三视图，其中部分社区图标注 CC BY-NC-SA 4.0；**未直接使用站点图片**；角色题材与参考图第三方权利未逐一核实；素材为作者本人 AI 绘制/补全，作者确认）；清理本机路径（改为 `%USERPROFILE%`）；`pilosa.plugin.json` 进包；控制桥加远端回环校验、请求体上限、静态路径前缀分隔符；`PROVENANCE.md`/`LICENSE-ASSETS.md`/`desktop/README.md` 的转义反引号清理；Release 资产按新 commit 重新打包。
+- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `dsh-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin PR #26846 的合并（已提、gate 等仓库满 1 天自动重跑）；dshmarket 对无 npm 条目（走 tarball / 整仓源码）的实际安装（未实测）；Electron 悬浮窗在干净机器上的首次安装（本机 `desktop/node_modules` 已预装）。
 
 ## 致谢与出处
 
@@ -435,10 +438,10 @@ npm test
   - 本插件为独立的 Canvas 2D 实现（点按触发：按下即完整播放 68ms 下压 + 220ms 回弹；松手不影响），**未使用参考项目的图片、声音或程序文件**。参考项目的交互是“按住保持压扁、松开回弹”，与本插件的点按行为不同。
   - 参考项目的代码按 MIT 许可；其美术/音效素材不在 MIT 覆盖范围（见其 `PROVENANCE.md`），本插件未使用这些素材。
   - 更细的来源记录见 [ASSETS.md](ASSETS.md) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
-- 角色素材来自用户提供的“DeepSeek 鲸鱼娘 v6”同人素材；补画、拆分与新增素材的来源见 [ASSETS.md](ASSETS.md)。
+- 角色素材来自作者本人的“DeepSeek 鲸鱼娘 v6”同人素材（AI 图像生成 + 手工补全/拆分/新增）；补画、拆分与新增素材的来源见 [ASSETS.md](ASSETS.md) 与 [PROVENANCE.md](PROVENANCE.md)。
 
 ## 授权
 
-**MIT License**。本项目为非官方社区同人作品，与 DeepSeek 官方无关，未获得官方授权或背书。据素材提供方自述，角色美术素材均由贡献者使用 AI 图像生成工具生成（仅按自述记录，不构成法律结论）；代码与素材按 MIT 开源，版权行记为 `lfai-whale-live2d contributors`。详见 [LICENSE](LICENSE) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
+**MIT License**。本项目为非官方社区同人作品，与 DeepSeek 官方无关，未获得官方授权或背书。作者本人（仓库维护者）确认：角色美术素材由作者使用 AI 图像生成工具绘制，并在此基础上完成补全、拆分与新增（非独立核实，不构成法律结论）；代码与素材按 MIT 开源，版权行记为 `dsh-whale-live2d contributors`。详见 [LICENSE](LICENSE) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
 
-**角色题材与来源**：角色为社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象，没有唯一标准人设；制作时参考过社区公开资料（社区资产库与 aigengtu.com 的大肥鱼三视图；该资料页把部分社区形象标注为 CC BY-NC-SA 4.0，并注明按非商业同人处理、不构成商业授权）。**本插件未直接使用上述站点的图片文件**；`assets/` 的原始层来自提供方 `DeepSeek-Whale-Live2D` v6 交付包（19 个分层 PNG 与交付一致），补画与新增为贡献者所为；据自述由 AI 图像工具生成后人工拆分补画（非独立核实）。MIT 仅覆盖贡献者有权许可的部分；角色题材与参考图的第三方权利未逐一核实，不构成法律结论；权利人可按 takedown 流程提出，核实后替换或移除。详见 [PROVENANCE.md](PROVENANCE.md)。
+**角色题材与来源**：角色为社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象，没有唯一标准人设；制作时参考过社区公开资料（社区资产库与 aigengtu.com 的大肥鱼三视图；该资料页把部分社区形象标注为 CC BY-NC-SA 4.0，并注明按非商业同人处理、不构成商业授权）。**本插件未直接使用上述站点的图片文件**；`assets/` 的原始层来自作者本人 `DeepSeek-Whale-Live2D` v6 交付包（19 个分层 PNG 与交付一致），补画与新增为作者本人所为；由 AI 图像工具生成后人工拆分补画（作者确认，非独立核实）。MIT 仅覆盖作者有权许可的部分；角色题材与参考图的第三方权利未逐一核实，不构成法律结论；权利人可按 takedown 流程提出，核实后替换或移除。详见 [PROVENANCE.md](PROVENANCE.md)。

@@ -1,8 +1,8 @@
-// lfai-whale-live2d —— 非官方社区同人 DeepSeek 鲸鱼娘 Q版 Live2D 风格角色插件（MIT 开源）
+// dsh-whale-live2d —— 非官方社区同人 DeepSeek 鲸鱼娘 Q版 Live2D 风格角色插件（MIT 开源）
 // 兼容形态：
 //   - 原版 dsh / cordis：file:// ESM 命名导出（export const inject / export function apply），
 //     不导出 default —— dsh/cordis 加载器对带 default 的模块会忽略命名 export const inject。
-//   - lfai 宿主 / 旧 mock ctx：apply(ctx, config) 仍可用；ctx.lfai.tools 或 ctx.tools 均走可选守卫读取。
+//   - pilosa / 旧 lfai 宿主 / mock ctx：apply(ctx, config) 仍可用；ctx.pilosa.tools、ctx.lfai.tools 或 ctx.tools 均走可选守卫读取。
 // 零 npm 依赖。provide 先行；读取未 inject 的服务走 try/catch + ctx.reflect.get 兜底。
 //
 // 提供服务 "whaleLive2d"：AI 可直接调用的控制 API。
@@ -19,7 +19,7 @@ import { feature, FEATURE_SPECS, validateSpecs } from './feature.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_ROOT = join(HERE, '..');
 export const SERVICE_NAME = 'whaleLive2d';
-export const TOOL_NAME = 'lfai-whale-live2d__invoke';
+export const TOOL_NAME = 'dsh-whale-live2d__invoke';
 
 export function loadModel() {
   return JSON.parse(readFileSync(join(PLUGIN_ROOT, 'runtime', 'model.json'), 'utf8'));
@@ -41,7 +41,7 @@ export function createWhaleLive2d(options = {}) {
     transformSpec: TRANSFORM_SPEC,
     invoke: (method, args) => mark(controller.invoke(method, args)),
     // 状态回执带统一分级标记（可选档）：字段固定 id/tier/optional/defaultEnabled/enabled。
-    // toolRegistered 是诊断字段：真 dsh/cordis 里是否已成功登记 lfai-whale-live2d__invoke。
+    // toolRegistered 是诊断字段：真 dsh/cordis 里是否已成功登记 dsh-whale-live2d__invoke。
     getState: () => ({ ...controller.getState(), feature: feature('WHALE-LIVE2D', enabled, {}), toolRegistered: Boolean(api.toolRegistered) }),
     getFeature: () => feature('WHALE-LIVE2D', enabled, { bridgeEnabled: Boolean(api.bridge) }),
     listExpressions: () => controller.listExpressions(),
@@ -201,7 +201,7 @@ function readOptionalService(ctx, name) {
   return undefined;
 }
 
-/** 构造工具定义：同时满足 dsh ToolDefinition（parameters + output.schema/render）与旧 lfai 指令登记（risk）。 */
+/** 构造工具定义：同时满足 dsh ToolDefinition（parameters + output.schema/render）与旧 pilosa/lfai 指令登记（risk）。 */
 export function buildToolDefinition(api) {
   return {
     name: TOOL_NAME,
@@ -225,7 +225,7 @@ export function buildToolDefinition(api) {
   };
 }
 
-/** lfai / dsh 插件入口。config = { enabled?, bridgePort?, bridgeHost? }；bridgePort 默认关闭。 */
+/** pilosa / dsh 插件入口。config = { enabled?, bridgePort?, bridgeHost? }；bridgePort 默认关闭。 */
 export function apply(ctx, config = {}) {
   if (config.enabled === false) return undefined;
   const api = createWhaleLive2d({ enabled: true });
@@ -236,7 +236,7 @@ export function apply(ctx, config = {}) {
     }
     try { ctx[SERVICE_NAME] = api; } catch { /* fiber ctx：provide 后只读，赋值被拒属正常 */ }
   }
-  // 登记 AI 可调用指令：可选读取 ctx.lfai.tools / ctx.tools，均不存在时静默跳过（不阻止挂载）。
+  // 登记 AI 可调用指令：可选读取 ctx.pilosa.tools / ctx.lfai.tools / ctx.tools，均不存在时静默跳过（不阻止挂载）。
   // 真 dsh/cordis 里 tools 服务可能晚于本插件 apply 才 ACTIVE：用 ctx.inject(['tools'], cb)
   // 建子 fiber 等它就绪再登记（只等这一条、不是模块级必需 inject），旧 mock/plain ctx 直接读。
   let toolRegistered = false;
@@ -258,10 +258,11 @@ export function apply(ctx, config = {}) {
       api.toolRegisterError = String(e?.message ?? e);
     }
   };
-  const lfai = readOptionalService(ctx, 'lfai');
-  const lfaiTools = lfai && typeof lfai === 'object' ? lfai.tools : undefined;
-  if (lfaiTools && typeof lfaiTools.register === 'function') {
-    registerTool(lfaiTools);
+  // 兼容宿主顺序：pilosa 客户端（ctx.pilosa.tools）→ 旧 lfai 宿主（ctx.lfai.tools）→ 纯 ctx.tools。
+  const host = readOptionalService(ctx, 'pilosa') ?? readOptionalService(ctx, 'lfai');
+  const hostTools = host && typeof host === 'object' ? host.tools : undefined;
+  if (hostTools && typeof hostTools.register === 'function') {
+    registerTool(hostTools);
   } else {
     registerTool(readOptionalService(ctx, 'tools'));
     if (!toolRegistered && ctx && typeof ctx.inject === 'function') {
@@ -286,7 +287,7 @@ export function apply(ctx, config = {}) {
   return api;
 }
 
-// cordis 注入声明：本插件不依赖任何必需服务（lfai / tools 均按可选守卫读取），
+// cordis 注入声明：本插件不依赖任何必需服务（pilosa / lfai / tools 均按可选守卫读取），
 // 空声明让 dsh/cordis 加载器正常识别 module namespace 的 apply。
 export const inject = [];
 

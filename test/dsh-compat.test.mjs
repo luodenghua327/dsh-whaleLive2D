@@ -42,7 +42,7 @@ function makeDshCtx(services = {}) {
   const proxy = new Proxy(base, {
     get(target, prop) {
       if (prop in target) return target[prop];
-      // fiber ctx：只有本插件 provide 过的服务可直接读；未 inject 的服务（tools / lfai）读取抛错。
+      // fiber ctx：只有本插件 provide 过的服务可直接读；未 inject 的服务（tools / pilosa / lfai）读取抛错。
       if (prop in provided) return provided[prop];
       throw new Error(`cannot get property "${String(prop)}" without inject`);
     },
@@ -98,15 +98,19 @@ test('D2 真 dsh fiber ctx：provide 先行、可选服务守卫、注册 dsh To
   assert.equal(toolsDefs.size, 0);
 });
 
-test('D3 旧 lfai mock ctx（ctx.lfai.tools）与 plain ctx.tools 仍可用，不破坏原 lfai 模式', () => {
+test('D3 pilosa / 旧 lfai mock ctx 与 plain ctx.tools 仍可用', () => {
   const provided = {};
   const registered = [];
-  const mockCtx = { provide: (k, v) => { provided[k] = v; }, lfai: { tools: { register: (t) => { registered.push(t); return () => {}; } } } };
+  const mockCtx = { provide: (k, v) => { provided[k] = v; }, pilosa: { tools: { register: (t) => { registered.push(t); return () => {}; } } } };
   const api = apply(mockCtx, {});
   assert.equal(provided[SERVICE_NAME], api);
   assert.equal(registered[0].name, TOOL_NAME);
   assert.equal(registered[0].risk, 'low');
   assert.equal(typeof registered[0].execute, 'function');
+  // 旧 lfai 宿主（ctx.lfai.tools）仍兼容
+  const legacy = [];
+  apply({ provide: () => {}, lfai: { tools: { register: (t) => { legacy.push(t); return () => {}; } } } }, {});
+  assert.equal(legacy[0].name, TOOL_NAME);
   // plain ctx.tools（无 provide 的旧宿主）
   const registered2 = [];
   const plain = { tools: { register: (t) => { registered2.push(t); return () => {}; } } };
@@ -165,18 +169,23 @@ test('D5 统一分级标记（可选档）：固定五字段 + 不变式 + 默�
   assert.throws(() => feature('NOPE', true), /unknown feature id/);
 });
 
-test('D6 许可口径：MIT（LICENSE / LICENSE-ASSETS / package.json / README），保留非官方声明与 AI 生成自述', () => {
+test('D6 许可口径：MIT（LICENSE / LICENSE-ASSETS / package.json / README / pilosa.plugin.json），作者确认素材来源，保留非官方声明', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.license, 'MIT');
+  assert.equal(pkg.name, 'dsh-whale-live2d');
+  assert.deepEqual(pkg.dsh, { bundle: { patch: './cordis.patch.yml' } });
+  assert.equal(pkg.private, undefined, '公开发布包不应带 private');
+  assert.ok(Array.isArray(pkg.files) && pkg.files.includes('pilosa.plugin.json'), 'files 含 pilosa.plugin.json');
   const lic = readFileSync(join(ROOT, 'LICENSE'), 'utf8');
   assert.match(lic, /^MIT License/);
-  assert.match(lic, /lfai-whale-live2d contributors/);
+  assert.match(lic, /dsh-whale-live2d contributors/);
   const assets = readFileSync(join(ROOT, 'LICENSE-ASSETS.md'), 'utf8');
   assert.match(assets, /MIT/);
   assert.match(assets, /非官方/);
   assert.match(assets, /DeepSeek 官方无关/);
   assert.match(assets, /AI/);
   assert.match(assets, /不构成法律结论/);
+  assert.match(assets, /作者本人/);
   assert.doesNotMatch(assets, /仅限\*\*非商业\*\*/);
   const assetsDoc = readFileSync(join(ROOT, 'ASSETS.md'), 'utf8');
   assert.match(assetsDoc, /dsh-whale-widget/);
@@ -186,11 +195,18 @@ test('D6 许可口径：MIT（LICENSE / LICENSE-ASSETS / package.json / README�
   const provenance = readFileSync(join(ROOT, 'PROVENANCE.md'), 'utf8');
   assert.match(provenance, /MeteorNOX/);
   assert.match(provenance, /TohsakaRin/);
+  assert.match(provenance, /author confirms/i);
+  assert.match(provenance, /大肥鱼/);
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /MIT License/);
   assert.match(readme, /非官方/);
+  assert.match(readme, /作者本人/);
   assert.doesNotMatch(readme, /仅限本地非商业使用/);
-  const decl = JSON.parse(readFileSync(join(ROOT, 'lfai.plugin.json'), 'utf8'));
+  const decl = JSON.parse(readFileSync(join(ROOT, 'pilosa.plugin.json'), 'utf8'));
+  assert.equal(decl.schema, 'pilosa.plugin/1');
+  assert.equal(decl.id, 'dsh-whale-live2d');
+  assert.equal(decl.form, 'pilosa-plugin');
+  assert.equal(decl.commands[0].name, 'dsh-whale-live2d__invoke');
   assert.equal(decl.license, 'MIT');
   assert.equal(decl.config.bridgePort, null, '声明文件 bridgePort 默认关闭');
   assert.ok(existsSync(join(ROOT, 'demo', 'page-drag.mjs')));

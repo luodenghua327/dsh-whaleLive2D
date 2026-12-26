@@ -26,7 +26,7 @@ const SIZES = [
 ];
 const DEFAULT_WIDTH = 360;
 
-app.setName('lfai-whale-live2d-desktop');
+app.setName('dsh-whale-live2d-desktop');
 // 测试/多实例隔离：WHALE_DESKTOP_USER_DATA 指定独立 userData 目录（含单实例锁与 desktop-state.json）。
 if (process.env.WHALE_DESKTOP_USER_DATA) {
   try {

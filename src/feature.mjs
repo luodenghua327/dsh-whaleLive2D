@@ -1,7 +1,7 @@
 // 统一分级标记（feature）规范（与 Rust `device_exec/feature.rs`、Python `feature_markers.py`、
 // `docs/feature-tiers.md` 对齐）。字段固定：id / tier / optional / defaultEnabled / enabled。
 // 鲸鱼娘角色插件属可选档（娱乐/展示向可选能力，不属于核心默认能力集）；
-// 只有宿主在配置中显式启用（lfai profile 第 9 条 config.enabled=true）时才挂载。
+// 只有宿主在配置中显式启用（例如 pilosa profile 第 9 条 config.enabled=true）时才挂载。
 
 export const TIER_DEFAULT_ON = 'default-on';
 export const TIER_OPTIONAL = 'optional';

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// lfai-whale-live2d —— MCP 兜底通道（独立进程，stdio，JSON-RPC 2.0，按行分隔）
+// dsh-whale-live2d —— MCP 兜底通道（独立进程，stdio，JSON-RPC 2.0，按行分隔）
 // 零 npm 依赖。与插件 AI 控制 API 共用 WhaleController。
 //
 // 用法：
@@ -110,7 +110,7 @@ async function runTool(name, a = {}) {
   }
 }
 
-const SERVER_INFO = { name: 'lfai-whale-live2d', version: '0.1.8' };
+const SERVER_INFO = { name: 'dsh-whale-live2d', version: '0.1.8' };
 const PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }

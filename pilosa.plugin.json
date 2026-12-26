@@ -1,14 +1,14 @@
 {
-  "schema": "lfai.plugin/1",
-  "id": "lfai-whale-live2d",
-  "form": "lfai-plugin",
+  "schema": "pilosa.plugin/1",
+  "id": "dsh-whale-live2d",
+  "form": "pilosa-plugin",
   "version": "0.1.8",
   "provides": [
     "whaleLive2d"
   ],
   "commands": [
     {
-      "name": "lfai-whale-live2d__invoke",
+      "name": "dsh-whale-live2d__invoke",
       "risk": "low",
       "description": "控制鲸鱼娘角色：表情、视角（大角度面对屏幕 / 整体转身）、嘴型、视线、动作、单图姿态序列。参数 {method, args}"
     }
@@ -35,6 +35,6 @@
       "http://127.0.0.1:<bridgePort>"
     ]
   },
-  "note": "lfai.plugin.json 为 plugin-templates.md 提议的声明文件（建议项），宿主不识别时可忽略。",
+  "note": "pilosa.plugin.json 为 pilosa 客户端 plugin-templates.md 提议的声明文件（建议项）；DSH 宿主不识别时可忽略。",
   "license": "MIT"
 }
