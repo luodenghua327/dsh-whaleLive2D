@@ -1,13 +1,14 @@
 // desktop-manager.mjs —— Windows 桌面悬浮窗（Electron 可选组件）的启动/停止/自动安装管理（零依赖）。
-// 供 DSH 界面挂件与插件自动启动使用：插件启用后默认自动启动桌宠；首次若未装 Electron 会在
-// desktop/ 下自动 `npm install`（约 100–370 MB，可用 WHALE_ELECTRON_MIRROR 换 Electron 源）。
+// 供 DSH 界面挂件与插件自动启动使用：插件启用后默认自动启动桌宠；首次若未装 Electron 会直连下载到
+// 用户缓存目录（%LOCALAPPDATA%\\dsh-whale-live2d\\electron；约 150 MB ZIP / 360 MB 解压；WHALE_ELECTRON_MIRROR 换源、WHALE_ELECTRON_DIR 换目录）。
+// 不放进插件目录：Electron 的 fs 会把 *.asar 当虚拟目录并锁住文件，导致 DSH 的 pnpm remove 卡死/超时。
 // 不读写 profile 配置；状态经 /dsh-whale-live2d/api/status 暴露给挂件。
 import { existsSync, readFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { installElectron } from '../desktop/install-electron.mjs';
+import { electronHome, installElectron } from '../desktop/install-electron.mjs';
 
 export const DESKTOP_APP_NAME = 'dsh-whale-live2d-desktop';
 export const DESKTOP_OWNER = 'dsh-whale-live2d-plugin';
@@ -15,7 +16,17 @@ export const DEFAULT_ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
 
 export function desktopDir(root) { return join(root, 'desktop'); }
 
-export function electronBinary(root, platform = process.platform) {
+/** Electron 可执行文件路径：默认在用户缓存目录（%LOCALAPPDATA%\\dsh-whale-live2d\\electron\\dist，不在插件目录内）。 */
+export function electronBinary(root, platform = process.platform, env = process.env) {
+  void root;
+  const dist = join(electronHome(env, platform), 'dist');
+  if (platform === 'win32') return join(dist, 'electron.exe');
+  if (platform === 'darwin') return join(dist, 'Electron.app', 'Contents', 'MacOS', 'Electron');
+  return join(dist, 'electron');
+}
+
+/** 旧布局路径（0.2.0/0.2.1 把 Electron 装在插件目录内）；0.2.2 起仅用于回退读取与清理。 */
+export function legacyElectronBinary(root, platform = process.platform) {
   const dist = join(desktopDir(root), 'node_modules', 'electron', 'dist');
   if (platform === 'win32') return join(dist, 'electron.exe');
   if (platform === 'darwin') return join(dist, 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -86,9 +97,14 @@ export function createDesktopManager(options = {}) {
   const installTimeoutMs = options.installTimeoutMs ?? 15 * 60 * 1000;
 
   const dDir = desktopDir(root);
-  // 安装方式：默认直连镜像下载 Electron ZIP 并解压（不依赖 npm/lockfile）；测试可注入 installFn。
-  const installFn = options.installFn ?? ((opts) => installElectron({ desktopDir: dDir, env, ...opts }));
-  const electronPath = electronBinary(root, platform);
+  // 安装方式：默认直连镜像下载 Electron ZIP 并解压到用户缓存目录（不依赖 npm/lockfile）；测试可注入 installFn。
+  const homeDir = electronHome(env, platform);
+  const installFn = options.installFn ?? ((opts) => installElectron({ targetDir: homeDir, env, ...opts }));
+  const externalExe = electronBinary(root, platform, env);
+  const legacyExe = legacyElectronBinary(root, platform);
+  const legacyDir = join(dDir, 'node_modules');
+  // 优先外部（用户缓存）安装；旧布局仅在外部未装时回退（升级过渡）。
+  const currentElectron = () => (existsFn(externalExe) ? externalExe : existsFn(legacyExe) ? legacyExe : externalExe);
   const mainMjs = join(dDir, 'main.mjs');
   const userDataDir = defaultUserDataDir(env, platform);
   const instancePath = join(userDataDir, 'instance.json');
@@ -130,7 +146,7 @@ export function createDesktopManager(options = {}) {
     const s = scan();
     return {
       supported: desktopSupported(platform),
-      installed: existsFn(electronPath),
+      installed: existsFn(currentElectron()),
       running: s.running,
       pid: s.pid || 0,
       owner: s.owner,
@@ -140,6 +156,7 @@ export function createDesktopManager(options = {}) {
       error: lastError,
       code: lastErrorCode,
       desktopDir: dDir,
+      electronHome: homeDir,
       userDataDir,
     };
   }
@@ -165,11 +182,25 @@ export function createDesktopManager(options = {}) {
       Promise.resolve()
         .then(() => installFn({ timeoutMs: installTimeoutMs, onProgress: (p) => { installProgress = p; } }))
         .then(
-          () => { if (existsFn(electronPath)) finish(null); else finish('Electron 安装完成但未找到可执行文件'); },
+          () => { if (existsFn(currentElectron())) finish(null); else finish('Electron 安装完成但未找到可执行文件'); },
           (e) => finish(`Electron 安装失败：${errMsg(e)}`),
         );
     });
     return installing;
+  }
+
+  /** 清理旧布局（插件目录内的 desktop/node_modules）：用系统命令删除，避免 Electron 的 fs 对 *.asar 的锁定；
+   *  仅在外部 Electron 已就绪时执行（旧目录可能正被使用），且只做一次。 */
+  let legacyCleaned = false;
+  function cleanupLegacy() {
+    if (legacyCleaned) return false;
+    try {
+      if (!existsFn(externalExe) || !existsFn(legacyDir)) return false;
+      legacyCleaned = true;
+      if (platform === 'win32') spawnSyncFn('cmd', ['/c', 'rmdir', '/s', '/q', legacyDir], { stdio: 'ignore', windowsHide: true });
+      else spawnSyncFn('rm', ['-rf', legacyDir], { stdio: 'ignore' });
+      return true;
+    } catch { return false; }
   }
 
   async function startCore({ bridgeUrl = '' } = {}) {
@@ -188,13 +219,15 @@ export function createDesktopManager(options = {}) {
     }
     starting = true;
     try {
-      if (!existsFn(electronPath)) {
+      if (!existsFn(currentElectron())) {
         await install();
-        if (!existsFn(electronPath)) {
+        if (!existsFn(currentElectron())) {
           if (!lastError) { lastError = '桌面组件未安装（Electron 不可用）'; lastErrorCode = 'not_installed'; }
           return status();
         }
       }
+      cleanupLegacy();
+      const exe = currentElectron();
       if (!existsFn(mainMjs)) {
         lastError = '桌面组件入口 main.mjs 缺失；请重新安装插件';
         lastErrorCode = 'missing_main';
@@ -208,7 +241,7 @@ export function createDesktopManager(options = {}) {
       delete spawnEnv.ELECTRON_RUN_AS_NODE;
       let proc;
       try {
-        proc = spawnFn(electronPath, args, { cwd: dDir, env: spawnEnv, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: false });
+        proc = spawnFn(exe, args, { cwd: dDir, env: spawnEnv, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: false });
       } catch (e) {
         lastError = `无法启动桌面悬浮窗：${errMsg(e)}`;
         lastErrorCode = 'spawn_failed';
@@ -292,5 +325,5 @@ export function createDesktopManager(options = {}) {
     } catch { /* ignore */ }
   }
 
-  return { start, stop, dispose, status, install, scan, electronPath, userDataDir, instancePath, desktopDir: dDir, mainMjs };
+  return { start, stop, dispose, status, install, scan, cleanupLegacy, get electronPath() { return currentElectron(); }, electronHome: homeDir, userDataDir, instancePath, desktopDir: dDir, mainMjs };
 }

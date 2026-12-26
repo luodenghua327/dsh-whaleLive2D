@@ -2,7 +2,7 @@
   "schema": "pilosa.plugin/1",
   "id": "dsh-whale-live2d",
   "form": "pilosa-plugin",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "provides": [
     "whaleLive2d"
   ],

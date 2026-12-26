@@ -1,10 +1,11 @@
-// desktop-manager.test.mjs —— 桌面悬浮窗（Electron）启动/停止/自动安装管理（M1–M11，全部用注入假实现，不启动真实 Electron）
+// desktop-manager.test.mjs —— 桌面悬浮窗（Electron）启动/停止/自动安装管理（M1–M12，全部用注入假实现，不启动真实 Electron）
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import {
   createDesktopManager,
   electronBinary,
+  legacyElectronBinary,
   defaultUserDataDir,
   desktopSupported,
   desktopDir,
@@ -16,7 +17,8 @@ import {
 function harness({ installed = true, mainExists = true, platform = 'win32', writeInstance = true, env = {}, installFails = false } = {}) {
   const root = 'C:/fake/plugin';
   const desktop = desktopDir(root);
-  const electron = electronBinary(root, platform);
+  // 0.2.2 起 Electron 装在用户缓存目录（外部），不再放在插件目录内。
+  const electron = electronBinary(root, platform, { LOCALAPPDATA: 'C:/fake/local' });
   const mainMjs = join(desktop, 'main.mjs');
   const userDataDir = join('C:/fake/appdata', DESKTOP_APP_NAME);
   const instancePath = join(userDataDir, 'instance.json');
@@ -66,7 +68,7 @@ function harness({ installed = true, mainExists = true, platform = 'win32', writ
   };
   const mgr = createDesktopManager({
     root,
-    env: { APPDATA: 'C:/fake/appdata', ...env },
+    env: { APPDATA: 'C:/fake/appdata', LOCALAPPDATA: 'C:/fake/local', ...env },
     platform,
     spawnFn,
     spawnSyncFn,
@@ -90,8 +92,9 @@ test('M1 辅助函数：默认 userData / Electron 路径 / 平台支持', () =>
   assert.equal(defaultUserDataDir({ APPDATA: 'C:/A' }, 'win32'), join('C:/A', 'dsh-whale-live2d-desktop'));
   assert.equal(defaultUserDataDir({ WHALE_DESKTOP_USER_DATA: 'C:/X', APPDATA: 'C:/A' }, 'win32'), 'C:/X');
   assert.equal(defaultUserDataDir({ XDG_CONFIG_HOME: '/x' }, 'linux'), join('/x', 'dsh-whale-live2d-desktop'));
-  assert.equal(electronBinary('C:/P', 'win32'), join('C:/P', 'desktop', 'node_modules', 'electron', 'dist', 'electron.exe'));
-  assert.match(electronBinary('C:/P', 'linux'), /electron$/);
+  assert.equal(electronBinary('C:/P', 'win32', { LOCALAPPDATA: 'C:/A/Local' }), join('C:/A/Local', 'dsh-whale-live2d', 'electron', 'dist', 'electron.exe'));
+  assert.match(electronBinary('C:/P', 'linux', { XDG_CACHE_HOME: '/x' }), /electron$/);
+  assert.equal(legacyElectronBinary('C:/P', 'win32'), join('C:/P', 'desktop', 'node_modules', 'electron', 'dist', 'electron.exe'));
   assert.equal(desktopSupported('win32'), true);
   assert.equal(desktopSupported('linux'), false);
   assert.ok(DEFAULT_ELECTRON_MIRROR.startsWith('https://'));
@@ -229,4 +232,21 @@ test('M11 stop 后再 start 可重新拉起', async () => {
   const s2 = await h.mgr.start({});
   assert.equal(s2.running, true);
   assert.equal(h.state.spawns.filter((s) => s.cmd === h.electron).length, 2);
+});
+
+test('M12 旧布局清理：外部 Electron 就绪且旧 desktop/node_modules 存在时用系统命令删除；只清一次', () => {
+  const h = harness({ installed: true });
+  assert.equal(h.mgr.cleanupLegacy(), false, '旧目录不存在时不动');
+  h.state.files.set(join(h.desktop, 'node_modules'), 'dir');
+  h.state.files.set(join(h.desktop, 'node_modules', 'electron', 'dist', 'resources', 'default_app.asar'), 'asar');
+  assert.equal(h.mgr.cleanupLegacy(), true, '外部就绪 + 旧目录存在 → 清理');
+  const rm = h.state.spawns.find((s) => s.sync && s.cmd === 'cmd');
+  assert.ok(rm, '应用系统命令删除旧目录（避免 Electron fs 锁定 .asar）');
+  assert.deepEqual(rm.args, ['/c', 'rmdir', '/s', '/q', join(h.desktop, 'node_modules')]);
+  assert.equal(h.mgr.cleanupLegacy(), false, '只清理一次');
+  // 外部未就绪时不动旧目录（旧布局仍作为回退可执行文件）
+  const h2 = harness({ installed: false });
+  h2.state.files.set(join(h2.desktop, 'node_modules'), 'dir');
+  h2.state.files.set(join(h2.desktop, 'node_modules', 'electron', 'dist', 'resources', 'default_app.asar'), 'asar');
+  assert.equal(h2.mgr.cleanupLegacy(), false, '外部未就绪不清理旧目录');
 });

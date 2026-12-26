@@ -394,6 +394,9 @@ export function apply(ctx, config = {}) {
   const env = process.env;
   const api = createWhaleLive2d({ enabled: true });
   const desktop = createDesktopManager({ root: PLUGIN_ROOT });
+  // 旧布局（0.2.0/0.2.1 把 Electron 装在插件目录内）自动清理：外部 Electron 已就绪时用系统命令删掉旧 desktop/node_modules，
+  // 避免下次 pnpm remove 被 *.asar 文件锁卡死。
+  try { desktop.cleanupLegacy?.(); } catch { /* ignore */ }
   api.desktop = desktop;
 
   // ① 注入行最先注册（此时还没有任何服务）：桌面端注入表在宿主启动时一次性收集，晚于收集就永远进不了界面。
