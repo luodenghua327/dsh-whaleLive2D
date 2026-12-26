@@ -16,7 +16,7 @@
     "./icon": "./assets/icon.png"
   },
   "bin": {
-    "whale-live2d-mcp": "./mcp/server.mjs"
+    "whale-live2d-mcp": "mcp/server.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
