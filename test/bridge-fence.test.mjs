@@ -115,3 +115,23 @@ test('F10 POST /api/invoke 请求体超过 64 KiB 返回 413 payload_too_large �
   assert.equal(JSON.parse(r.body).error.code, 'payload_too_large');
   assert.equal(calls.length, before);
 }));
+
+test('F11 关闭后同端口可复用；端口被占用时顺延回退（热更新不卡桥）', async () => {
+  const stub = { getState: () => ({}), invoke: () => ({}), onChange: () => () => {} };
+  const b1 = await startBridge(stub, { port: 0, host: '127.0.0.1' });
+  const p = b1.port;
+  b1.close();
+  let b2 = null;
+  for (let i = 0; i < 12 && !b2; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    try { b2 = await startBridge(stub, { port: p, host: '127.0.0.1' }); } catch { /* 等旧监听释放 */ }
+  }
+  assert.ok(b2, '关闭后同端口应可重新绑定');
+  assert.equal(b2.port, p);
+  // 端口 p 仍被 b2 占用：显式端口 + fallback 应顺延到 p+1..p+9（旧实例桥未释放时新实例仍可用）
+  const b3 = await startBridge(stub, { port: p, host: '127.0.0.1', fallback: 9 });
+  assert.ok(b3.port > p && b3.port <= p + 9, `应顺延到 p+1..p+9，实际 ${b3.port}`);
+  b2.close();
+  b3.close();
+  await new Promise((r) => setTimeout(r, 150));
+});

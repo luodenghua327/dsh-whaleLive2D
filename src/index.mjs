@@ -116,7 +116,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
  *  POST /api/invoke {method,args} → 调用控制方法
  *  GET  /demo/ ...          → 演示页、运行时与素材
  */
-export function startBridge(api, { port = 0, host = '127.0.0.1' } = {}) {
+export function startBridge(api, { port = 0, host = '127.0.0.1', fallback = 0 } = {}) {
   const clients = new Set();
   const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
   const isLoopbackHost = (header) => {
@@ -204,13 +204,44 @@ export function startBridge(api, { port = 0, host = '127.0.0.1' } = {}) {
     const msg = `data: ${JSON.stringify(state)}\n\n`;
     for (const c of clients) c.write(msg);
   });
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, host, () => {
+  // 端口回退：端口被占用（EADDRINUSE）时顺延尝试下一个端口（最多 +fallback），
+  // 避免热更新时旧实例的控制桥还没释放就把新实例的桥卡死；port=0 由系统分配，不回退。
+  const listenOnce = (p) => new Promise((resolve, reject) => {
+    const onError = (e) => { server.removeListener('listening', onListening); reject(e); };
+    const onListening = () => {
+      server.removeListener('error', onError);
       const addr = server.address();
-      resolve({ server, port: addr.port, host, url: `http://${host}:${addr.port}/`, close: () => { off(); for (const c of clients) c.end(); server.close(); } });
-    });
+      resolve({
+        server,
+        port: addr.port,
+        host,
+        url: `http://${host}:${addr.port}/`,
+        close: () => {
+          try { off(); } catch { /* ignore */ }
+          for (const c of clients) { try { c.end(); } catch { /* ignore */ } }
+          try { server.closeAllConnections?.(); } catch { /* ignore */ }
+          try { server.close(); } catch { /* ignore */ }
+        },
+      });
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(p, host);
   });
+  const attempt = async () => {
+    const first = port === 0 ? 0 : port;
+    const last = port === 0 ? 0 : fallback;
+    for (let i = 0; i <= last; i++) {
+      try {
+        return await listenOnce(first + i);
+      } catch (e) {
+        if (e && e.code === 'EADDRINUSE' && i < last) continue;
+        throw e;
+      }
+    }
+    throw new Error('bridge listen failed');
+  };
+  return attempt();
 }
 
 /**
@@ -468,9 +499,14 @@ export function apply(ctx, config = {}) {
   // 本机控制桥：默认开 127.0.0.1:8765（零配置；挂件演示页与桌宠同步都靠它）；显式 false/null 关闭；数字指定端口（0=随机）。
   const bridgePort = resolveBridgePort(config, env);
   const bridgeHost = config.bridgeHost ?? '127.0.0.1';
+  let disposed = false;
   if (bridgePort !== null) {
-    api.bridgeReady = startBridge(api, { port: bridgePort, host: bridgeHost });
-    api.bridgeReady.then((b) => { api.bridge = b; }, (e) => { api.bridgeError = String(e?.message ?? e); });
+    api.bridgeReady = startBridge(api, { port: bridgePort, host: bridgeHost, fallback: bridgePort === 0 ? 0 : 9 });
+    api.bridgeReady.then((b) => {
+      api.bridge = b;
+      api.closeBridge = () => { try { b.close(); } catch { /* ignore */ } };
+      if (disposed) { try { api.closeBridge(); } catch { /* ignore */ } }
+    }, (e) => { api.bridgeError = String(e?.message ?? e); });
   }
   // DSH 界面挂件与管理路由（仿 dsh-whale-widget）：等 webServer 就绪后注册。
   if (ctx && typeof ctx.inject === 'function') {
@@ -489,8 +525,10 @@ export function apply(ctx, config = {}) {
     };
     if (api.bridgeReady) api.bridgeReady.then(kick, kick); else kick();
   }
-  // 真 cordis：把工具注销与桌宠清理挂到插件 fiber 生命周期，禁用/重载时自动注销、不残留孤儿桌宠。
+  // 真 cordis：把控制桥关闭、工具注销与桌宠清理挂到插件 fiber 生命周期，禁用/重载时自动收尾，
+  // 避免旧实例的控制桥继续占着端口（热更新后新实例绑不上 8765）或留下孤儿桌宠。
   if (ctx && typeof ctx.effect === 'function') {
+    try { ctx.effect(() => () => { disposed = true; try { api.closeBridge?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
     try { ctx.effect(() => () => { try { api.unregisterTool?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
     try { ctx.effect(() => () => { try { desktop.dispose(); } catch { /* ignore */ } }); } catch { /* ignore */ }
   }

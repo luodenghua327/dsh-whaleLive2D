@@ -110,7 +110,7 @@ async function runTool(name, a = {}) {
   }
 }
 
-const SERVER_INFO = { name: 'dsh-whale-live2d', version: '0.2.2' };
+const SERVER_INFO = { name: 'dsh-whale-live2d', version: '0.2.3' };
 const PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }

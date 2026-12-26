@@ -94,14 +94,13 @@ test('D2 真 dsh fiber ctx：provide 先行、可选服务守卫、注册 dsh To
   // 错误方法应抛带 code 的错误
   await assert.rejects(() => def.execute({ method: 'nope' }, {}), (e) => e.code === 'unknown_method');
   // cordis fiber 释放：ctx.effect 的清理函数自动注销工具（并清理桌宠），避免旧工具残留在模型工具表
-  assert.ok(effects.length >= 2, '应通过 ctx.effect 注册清理');
-  effects[0]();
+  assert.ok(effects.length >= 3, '应通过 ctx.effect 注册清理（桥关闭 / 工具注销 / 桌宠释放）');
+  for (const f of effects) f();
   assert.equal(toolsDefs.size, 0, 'fiber 释放后工具应从工具表移除');
   assert.equal(api.toolRegistered, false);
   // 直接调用 unregisterTool 幂等
   api.unregisterTool();
   assert.equal(toolsDefs.size, 0);
-  for (let i = 1; i < effects.length; i++) effects[i]();
 });
 
 test('D3 pilosa / 旧 lfai mock ctx 与 plain ctx.tools 仍可用', () => {
