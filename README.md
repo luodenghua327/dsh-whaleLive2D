@@ -201,14 +201,16 @@ dsh-whale-live2d/
 
 ## 在 DSH 中安装（推荐）
 
-**要求**：DSH `0.2.2-rc.5` 实测（`package.json` 声明 `engines.dsh: ">=0.2.2-rc.5"`；0.3 / 0.4 未实测）。插件本体零 npm 依赖、无构建脚本，从 GitHub 直装不需要允许构建脚本（allowBuilds）。
+**要求**：DSH `0.2.2-rc.5` 实测（`package.json` 声明 `engines.dsh: ">=0.2.2-rc.5"`；0.3 / 0.4 未实测）。插件本体零 npm 依赖、无构建脚本，从 npm 或 GitHub 安装都不需要允许构建脚本（allowBuilds）。**发布渠道**：npm 包 `dsh-whale-live2d` 与 GitHub 仓库 `luodenghua327/dsh-whaleLive2D` 内容一致（同一 `files` 白名单），任选其一安装即可。
 
-**方式 A（DSH Desktop / Web 界面）**：插件页 → **添加插件** → **安装第三方插件** → 填 `github:luodenghua327/dsh-whaleLive2D`（或 `https://github.com/luodenghua327/dsh-whaleLive2D`）→ 安装 → 启用；安装/启用后重启 DSH 或按页面提示激活。
+**方式 A（DSH Desktop / Web 界面）**：插件页 → **添加插件** → **安装第三方插件** → 填 `dsh-whale-live2d`（npm 包名，推荐；发布不足 24 小时时填 `dsh-whale-live2d@0.1.8`）或 `github:luodenghua327/dsh-whaleLive2D`（或完整仓库 URL）→ 安装 → 启用；安装/启用后重启 DSH 或按页面提示激活。
 
 **方式 B（CLI）**：
 
 ```sh
-dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D
+dsh plugin --profile <profile> add dsh-whale-live2d                       # npm 包（推荐）
+dsh plugin --profile <profile> add dsh-whale-live2d@0.1.8                 # 刚发布不足 24 小时时写版本号（PNPM 会静默跳过 24h 内的新版本）
+dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D   # 或从 GitHub 源码安装
 dsh --profile <profile> --dump-config     # 应看到 "# == dsh-whale-live2d" 这一层
 ```
 
@@ -216,7 +218,7 @@ dsh --profile <profile> --dump-config     # 应看到 "# == dsh-whale-live2d" �
 
 **方式 C（本地目录 / 离线）**：`dsh plugin --profile <profile> add <本目录绝对路径>`（以 link 方式装本目录），或按“其他宿主”一节把目录放进宿主插件目录。
 
-**说明（GitHub 安装内容）**：用 `github:` 安装时，PNPM 按 `package.json` 的 `files` 白名单打包：含 `src/`、`runtime/`、`assets/`、`mcp/`、`scripts/`、`tools/`、`locale/`、`docs/`、`test/`、`demo/`（含截图与两个离线单文件页）与 `desktop/` 源码；**不含** `desktop/node_modules`（Electron 由 `start.cmd` 首次安装）与 `.git`。完整仓库（`git clone`）另带 `.gitignore` 与提交历史。
+**说明（安装内容）**：npm 包与 `github:` 安装的内容一致，都按 `package.json` 的 `files` 白名单打包：含 `src/`、`runtime/`、`assets/`、`mcp/`、`scripts/`、`tools/`、`locale/`、`docs/`、`test/`、`demo/`（含截图与两个离线单文件页）与 `desktop/` 源码；**不含** `desktop/node_modules`（Electron 由 `start.cmd` 首次安装）与 `.git`。完整仓库（`git clone`）另带 `.gitignore` 与提交历史。
 
 **启用后得到什么**
 - AI 工具 `dsh-whale-live2d__invoke`：`{method, args}`，可切表情、视角（大角度/转身）、嘴型、视线、动作、整体位移/旋转、播放姿态序列（方法表见 [AI 控制 API](#ai-控制-api)）。
