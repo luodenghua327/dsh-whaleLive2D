@@ -233,7 +233,14 @@ export function apply(ctx, config = {}) {
       const off = tools.register(buildToolDefinition(api));
       toolRegistered = true;
       api.toolRegistered = true;
-      if (typeof off === 'function') api.unregisterTool = off;
+      if (typeof off === 'function') {
+        api.unregisterTool = () => {
+          if (!toolRegistered) return;
+          toolRegistered = false;
+          api.toolRegistered = false;
+          off();
+        };
+      }
     } catch (e) {
       api.toolRegisterError = String(e?.message ?? e);
     }
@@ -258,6 +265,10 @@ export function apply(ctx, config = {}) {
   if (config.bridgePort !== undefined && config.bridgePort !== null && config.bridgePort !== false) {
     api.bridgeReady = startBridge(api, { port: Number(config.bridgePort) || 0, host: config.bridgeHost ?? '127.0.0.1' });
     api.bridgeReady.then((b) => { api.bridge = b; }).catch((e) => { api.bridgeError = String(e?.message ?? e); });
+  }
+  // 真 cordis：把工具注销挂到插件 fiber 生命周期，禁用/重载时自动注销，避免旧工具残留在模型工具表。
+  if (ctx && typeof ctx.effect === 'function') {
+    try { ctx.effect(() => () => { try { api.unregisterTool?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
   }
   return api;
 }

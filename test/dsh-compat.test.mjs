@@ -32,10 +32,12 @@ function makeDshCtx(services = {}) {
   };
   toolsDefs = new Map();
   const store = { tools: toolsSvc, ...services };
+  const effects = [];
   const base = {
     provide(name, value) { provided[name] = value; },
     reflect: { get: (name) => store[name] },
     logger: silent,
+    effect(fn) { const dispose = fn(); if (typeof dispose === 'function') effects.push(dispose); return dispose; },
   };
   const proxy = new Proxy(base, {
     get(target, prop) {
@@ -48,7 +50,7 @@ function makeDshCtx(services = {}) {
       throw new Error(`cannot set property "${String(prop)}" without provide`);
     },
   });
-  return { ctx: proxy, provided, toolsDefs };
+  return { ctx: proxy, provided, toolsDefs, effects };
 }
 
 test('D1 模块命名空间：dsh/cordis 兼容形态（命名 apply + inject，无 default 导出）', () => {
@@ -61,7 +63,7 @@ test('D1 模块命名空间：dsh/cordis 兼容形态（命名 apply + inject，
 });
 
 test('D2 真 dsh fiber ctx：provide 先行、可选服务守卫、注册 dsh ToolDefinition 并真实调用', async () => {
-  const { ctx, provided, toolsDefs } = makeDshCtx();
+  const { ctx, provided, toolsDefs, effects } = makeDshCtx();
   // apply 前读取 ctx.tools 会抛 cannot get property（模拟 fiber ctx）
   assert.throws(() => ctx.tools, /without inject/);
   const api = apply(ctx, { enabled: true });
@@ -86,7 +88,12 @@ test('D2 真 dsh fiber ctx：provide 先行、可选服务守卫、注册 dsh To
   assert.equal(JSON.parse(blocks[0].text).expression, 'happy');
   // 错误方法应抛带 code 的错误
   await assert.rejects(() => def.execute({ method: 'nope' }, {}), (e) => e.code === 'unknown_method');
-  // 工具 disposer 可用
+  // cordis fiber 释放：ctx.effect 的清理函数自动注销工具，避免旧工具残留在模型工具表
+  assert.equal(effects.length, 1, '应通过 ctx.effect 注册清理');
+  effects[0]();
+  assert.equal(toolsDefs.size, 0, 'fiber 释放后工具应从工具表移除');
+  assert.equal(api.toolRegistered, false);
+  // 直接调用 unregisterTool 幂等
   api.unregisterTool();
   assert.equal(toolsDefs.size, 0);
 });
@@ -171,6 +178,14 @@ test('D6 许可口径：MIT（LICENSE / LICENSE-ASSETS / package.json / README�
   assert.match(assets, /AI/);
   assert.match(assets, /不构成法律结论/);
   assert.doesNotMatch(assets, /仅限\*\*非商业\*\*/);
+  const assetsDoc = readFileSync(join(ROOT, 'ASSETS.md'), 'utf8');
+  assert.match(assetsDoc, /dsh-whale-widget/);
+  assert.match(assetsDoc, /MIT/);
+  assert.doesNotMatch(assetsDoc, /仅限本地非商业使用/);
+  assert.doesNotMatch(assetsDoc, /请勿外传/);
+  const provenance = readFileSync(join(ROOT, 'PROVENANCE.md'), 'utf8');
+  assert.match(provenance, /MeteorNOX/);
+  assert.match(provenance, /TohsakaRin/);
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /MIT License/);
   assert.match(readme, /非官方/);
