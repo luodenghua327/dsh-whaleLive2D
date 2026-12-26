@@ -7,9 +7,9 @@
 - 模型可调用的工具 `dsh-whale-live2d__invoke`（参数 `{ method, args }`）：切换表情、视角（含大角度/转身）、嘴型、视线、动作，设置整体位移/旋转，播放姿态序列。所有改动只更新本地内存状态：不读写文件、不启动进程、不发起网络请求。
 - cordis 服务 `ctx.whaleLive2d`：把同一套控制 API 暴露给其它插件。
 - **不向 DSH 网页注入界面**，聊天页里不会出现角色。要看到角色，请另行启动：
-  - 离线演示页：`npm run demo` → `http://127.0.0.1:8765/`（零依赖，Node ≥ 18）；或直接打开仓库自带的 `demo/待机与补画.html` / `demo/姿态动画室.html`。
-  - 可选的 Windows 桌面悬浮窗：`desktop/start.cmd`（需 PATH 上有 Node ≥ 18 与 npm；首次联网安装 Electron，约 370 MB；仅 Windows）。
-  - 可选的本机控制桥（默认关闭）：在 profile 的 `cordis.patch.yml` 中按 id 覆盖本插件行的 `config: { bridgePort: 8765 }`，开放 `GET /api/state`、`GET /api/events`、`POST /api/invoke` 与 `/demo/`。
+  - 离线演示页：`npm run demo` → `http://127.0.0.1:8765/`（零依赖，Node ≥ 18）；或直接打开仓库自带的 [`demo/待机与补画.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html) / [`demo/姿态动画室.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/姿态动画室.html)。
+  - 可选的 Windows 桌面悬浮窗：[`desktop/start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd)（需 PATH 上有 Node ≥ 18 与 npm；首次联网安装 Electron，约 370 MB；仅 Windows）。
+  - 可选的本机控制桥（默认关闭）：在 profile 的 [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml) 中按 id 覆盖本插件行的 `config: { bridgePort: 8765 }`，开放 `GET /api/state`、`GET /api/events`、`POST /api/invoke` 与 `/demo/`。
 
 ## 安装 / 更新 / 卸载
 
@@ -21,4 +21,4 @@
 ## 限制与许可
 
 - 桌面悬浮窗仅 Windows；macOS / Linux 使用演示页、工具或 MCP 兜底。聊天页内始终不显示角色。
-- 代码与素材按 MIT License 发布；头部按压动作与手感致谢 `dsh-whale-widget` v0.4.2（MeteorNOX，MIT）。素材由作者本人用 AI 工具绘制并补全（作者确认，非独立核实）；素材来源、角色题材来源（社区同人形象；部分社区参考资料标注 CC BY-NC-SA 4.0，本插件未使用其图片）与 takedown 政策见 `PROVENANCE.md`、`ASSETS.md`、`LICENSE-ASSETS.md`。
+- 代码与素材按 MIT License 发布；头部按压动作与手感致谢 `dsh-whale-widget` v0.4.2（MeteorNOX，MIT）。素材由作者本人用 AI 工具绘制并补全（作者确认，非独立核实）；素材来源、角色题材来源（社区同人形象；部分社区参考资料标注 CC BY-NC-SA 4.0，本插件未使用其图片）与 takedown 政策见 [`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)、[`ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md)、[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。

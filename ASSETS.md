@@ -9,13 +9,13 @@
 
 点击时在角色绘制坐标中做一次全身缩放，所有素材与 0.1.5 一致。
 
-**出处**：头部“下压挤压 + 回弹”的动作与手感参考自 `dsh-whale-widget` v0.4.2（作者 MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License；本机参考路径 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-whale-widget`）。沿用的参数：下压到高度 88% / 宽度 105%、以脚底（底部）为支点、0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 的带超调回弹曲线。本插件按自己的时钟与 Canvas 2D 变换独立实现（点按触发：按下即完整播放下压 + 回弹），**未引入参考项目的图片、声音或程序文件**；参考项目的交互是“按住保持压扁、松开回弹”，与本插件的点按行为不同。参考项目的代码按 MIT 许可，其美术/音效素材不在 MIT 覆盖范围（见其 `PROVENANCE.md`），本插件未使用这些素材。详见 [README「致谢与出处」](README.md#致谢与出处) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
+**出处**：头部“下压挤压 + 回弹”的动作与手感参考自 `dsh-whale-widget` v0.4.2（作者 MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License；本机参考路径 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-whale-widget`）。沿用的参数：下压到高度 88% / 宽度 105%、以脚底（底部）为支点、0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 的带超调回弹曲线。本插件按自己的时钟与 Canvas 2D 变换独立实现（点按触发：按下即完整播放下压 + 回弹），**未引入参考项目的图片、声音或程序文件**；参考项目的交互是“按住保持压扁、松开回弹”，与本插件的点按行为不同。参考项目的代码按 MIT 许可，其美术/音效素材不在 MIT 覆盖范围（见其 [`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)），本插件未使用这些素材。详见 [README「致谢与出处」](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md#致谢与出处) 与 [LICENSE-ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。
 
 ## 0.1.5 正面补画
 
 以旧版正面分层、合成图和 0.1.3 的独立眼睛为参照。保留原画可用的部分，根据相邻色块、描边和褶皱重建被遮挡的地方。看不到的部分属于推绘。所有左右方向按画面划分。
 
-![补画区域检查](demo/screenshots/13_underpaint.png)
+![补画区域检查](https://github.com/luodenghua327/dsh-whaleLive2D/raw/main/demo/screenshots/13_underpaint.png)
 
 ### 新贴图（assets/idle/）
 
@@ -28,7 +28,7 @@
 | Sleeve_L、Sleeve_R、Hand_L、Hand_R | 4 | 左右手各自闭合描边，补齐下方的袖口、内部折影和肩袖。手掌与领结分开 |
 | Apron、Skirt、Legs、Tail | 4 | 补齐腰结、围裙后的裙面与褶皱、裙下腿部和尾根，保留裙摆花边与尾鳍高光 |
 
-共 23 张透明贴图。原始画布为 1152 × 2048。贴图按内容裁切，四边各留 2 像素透明区。`runtime/model.json` 的 `idleLayers` 按从后到前排列，`at` 为贴图左上角坐标，`size` 为裁切尺寸。另复用旧鞋子和两个动态绘制区域，其中 `Features` 组合腮红和眼部，`Accents` 组合嘴型和特效。表情对应的眼珠、眼眶、睫毛、嘴型及特效仍取自下方清单。
+共 23 张透明贴图。原始画布为 1152 × 2048。贴图按内容裁切，四边各留 2 像素透明区。[`runtime/model.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/model.json) 的 `idleLayers` 按从后到前排列，`at` 为贴图左上角坐标，`size` 为裁切尺寸。另复用旧鞋子和两个动态绘制区域，其中 `Features` 组合腮红和眼部，`Accents` 组合嘴型和特效。表情对应的眼珠、眼眶、睫毛、嘴型及特效仍取自下方清单。
 
 ### 美术修改与导出
 
@@ -96,9 +96,9 @@
 
 动画室和插件播放序列时共用上表 11 张现有 PNG。源图和 0.1.3 眼部图层均未改动。正面在序列中直接使用 `front.png`，退出序列后恢复原有分层绘制。
 
-每张图的躯干中心记录在 `runtime/model.json` 的 `views.<id>.anchor` 中，单位是原图像素。位置、旋转和缩放围绕它计算，避免各个视角因尾巴朝向和透明边距不同而左右跳位。侧背只有一张 `turn_back_three_quarter.png`，另一方向通过水平镜像取得，衣饰等不对称细节也会随之翻转。
+每张图的躯干中心记录在 [`runtime/model.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/model.json) 的 `views.<id>.anchor` 中，单位是原图像素。位置、旋转和缩放围绕它计算，避免各个视角因尾巴朝向和透明边距不同而左右跳位。侧背只有一张 `turn_back_three_quarter.png`，另一方向通过水平镜像取得，衣饰等不对称细节也会随之翻转。
 
-六个预设在同文件的 `sequences` 中。六连演示单独存为 `demo/sequences/showcase.json`。浅海背景、气泡与波浪由编辑器绘制，可切换到白色或透明背景。独立版 `demo/姿态动画室.html` 内嵌这 11 张图片、动作配置和编辑器代码。含角色的文件（含本页内嵌的图片与导出结果）随插件按 MIT License 发布；再分发请保留 `LICENSE`、`LICENSE-ASSETS.md` 与非官方同人声明。
+六个预设在同文件的 [`sequences`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/demo/sequences) 中。六连演示单独存为 [`demo/sequences/showcase.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/sequences/showcase.json)。浅海背景、气泡与波浪由编辑器绘制，可切换到白色或透明背景。独立版 [`demo/姿态动画室.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/姿态动画室.html) 内嵌这 11 张图片、动作配置和编辑器代码。含角色的文件（含本页内嵌的图片与导出结果）随插件按 MIT License 发布；再分发请保留 [`LICENSE`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE)、[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md) 与非官方同人声明。
 
 ## 生成脚本（tools/）
 
@@ -108,7 +108,7 @@ preview_expr.py 用 Pillow 按 runtime/model.json 生成 12 个静态表情的�
 
 ## 许可、出处与权利主张
 
-- 本插件代码与美术素材按 **MIT License** 发布，见 [LICENSE](LICENSE)；素材与授权说明见 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。角色为非官方社区同人形象，与 DeepSeek 官方无关，未获得官方授权或背书。
+- 本插件代码与美术素材按 **MIT License** 发布，见 [LICENSE](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE)；素材与授权说明见 [LICENSE-ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。角色为非官方社区同人形象，与 DeepSeek 官方无关，未获得官方授权或背书。
 - `原有` 素材为作者本人 `DeepSeek-Whale-Live2D` v6 交付包中的 `交付_v6\layers`（本机交付路径 `D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers`，不随仓库发布；字节未改）；补全、拆分与新增素材由作者本人完成。作者本人（仓库维护者）确认：角色美术素材由作者使用 AI 图像生成工具绘制，并在此基础上完成补全、拆分与新增（非独立核实，不构成法律结论）。本清单保留上述来源路径与标记以便追溯。
 - 角色题材与来源：角色为社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象，没有唯一标准人设；制作时参考过社区公开资料（社区资产库与 aigengtu.com 的大肥鱼三视图；该资料页把部分社区形象标注为 CC BY-NC-SA 4.0，并注明按非商业同人处理、不构成商业授权）。**本插件未直接使用上述站点的图片文件**；原始层来自作者本人交付包（19 个分层 PNG 与交付一致），补画与新增为作者本人所为。MIT 仅覆盖作者有权许可的部分；角色题材与参考图的第三方权利未逐一核实，不构成法律结论；权利人可按 takedown 流程提出，核实后替换或移除。详见 PROVENANCE.md。
 - 0.1.6 头部按压的出处：动作与手感参考 `dsh-whale-widget` v0.4.2（MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License），沿用下压比例（0.88 高 / 1.05 宽）、底部支点与 0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 回弹手感；未引入参考项目的图片、声音或程序文件。参考项目交互为“按住保持压扁、松开回弹”，与本插件的点按触发不同。详见 README「致谢与出处」。

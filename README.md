@@ -2,7 +2,7 @@
 
 插件基于用户提供的鲸鱼娘 v6 同人素材，可在本机预览分层呼吸、检查补画、编辑单图动作，或从插件接口控制角色。
 
-正面木偶使用 WebGL 2 和 Canvas 2D，独立运行，无需 Cubism Editor 或 SDK。包内无 `.moc3` 及 `.model3.json`。本插件为非官方社区同人作品（与 DeepSeek 官方无关），代码与素材均按 MIT License 开源，详见 [LICENSE](LICENSE) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
+正面木偶使用 WebGL 2 和 Canvas 2D，独立运行，无需 Cubism Editor 或 SDK。包内无 `.moc3` 及 `.model3.json`。本插件为非官方社区同人作品（与 DeepSeek 官方无关），代码与素材均按 MIT License 开源，详见 [LICENSE](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE) 与 [LICENSE-ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。
 
 ## 0.1.8 桌面右键菜单单次播放
 
@@ -10,34 +10,34 @@
 
 ## 0.1.7 桌面瞬时旋转
 
-Windows 悬浮窗现在先按新角度计算头部边界，再一次调整位置和大小。切换时用同一个透明缓冲层显示前后两幅完整画面，避免旧画面被新窗口裁断。仍绕头部旋转，复位后回到原有位置和尺寸。连续发送指令时会合并尚未显示的中间目标。详见 [桌面组件说明](desktop/README.md)。
+Windows 悬浮窗现在先按新角度计算头部边界，再一次调整位置和大小。切换时用同一个透明缓冲层显示前后两幅完整画面，避免旧画面被新窗口裁断。仍绕头部旋转，复位后回到原有位置和尺寸。连续发送指令时会合并尚未显示的中间目标。详见 [桌面组件说明](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/README.md)。
 
 ## 0.1.6 点头部，全身回弹
 
-双击 [待机与补画.html](demo/待机与补画.html)，用鼠标左键点鲸鱼娘的头发顶部或脸。她会以脚底为支点，全身一起压扁、略微撑宽，再向上轻弹一次。动作约 0.29 秒，连点时从当前形状继续，松开或移出画面都能自动恢复。点身体、尾巴或透明处不会触发。
+双击 [待机与补画.html](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html)，用鼠标左键点鲸鱼娘的头发顶部或脸。她会以脚底为支点，全身一起压扁、略微撑宽，再向上轻弹一次。动作约 0.29 秒，连点时从当前形状继续，松开或移出画面都能自动恢复。点身体、尾巴或透明处不会触发。
 
-![点头部后全身压下、回弹和恢复的四帧](demo/screenshots/14_head_press.png)
+![点头部后全身压下、回弹和恢复的四帧](https://github.com/luodenghua327/dsh-whaleLive2D/raw/main/demo/screenshots/14_head_press.png)
 
 主页面的 11 个视角和单图播放都支持点击，原有姿态、表情、呼吸、播放进度和暂停状态保持不变。独立预览的并排对比会同时展示两侧的反应。单层检查及新版隐藏头部时不触发该角色的点击。姿态动画室保留拖动编辑操作。
 
-按下时用 68 毫秒将全身高度压到 88%，再用 220 毫秒回弹。通常宽度增至 105%，俯仰视角和高幅度摆尾时会减少横向扩张，防止尾尖超出画面。交互仅影响当前页面的绘制，不写入动作文件。时间和点击范围见 `runtime/head-press.mjs`。
+按下时用 68 毫秒将全身高度压到 88%，再用 220 毫秒回弹。通常宽度增至 105%，俯仰视角和高幅度摆尾时会减少横向扩张，防止尾尖超出画面。交互仅影响当前页面的绘制，不写入动作文件。时间和点击范围见 [`runtime/head-press.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/head-press.mjs)。
 
-头部按压的动作与手感参考自 [dsh-whale-widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)（MIT），参数与出处说明见 [致谢与出处](#致谢与出处)。
+头部按压的动作与手感参考自 [dsh-whale-widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)（MIT），参数与出处说明见 [致谢与出处](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md#致谢与出处)。
 
 ## 0.1.5 正面待机与美术补画
 
-**双击 [待机与补画.html](demo/待机与补画.html)** 即可离线预览。默认正面会自动呼吸，18 秒内有 4 次略有差别的起伏、5 次眨眼。肩胸先抬起，手腕、袖口和发梢稍晚跟上。脚底保持原位，只有跳跃等主动动作会带动脚底。可以边播放边切换表情、转头、点头或挥手。
+**双击 [待机与补画.html](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html)** 即可离线预览。默认正面会自动呼吸，18 秒内有 4 次略有差别的起伏、5 次眨眼。肩胸先抬起，手腕、袖口和发梢稍晚跟上。脚底保持原位，只有跳跃等主动动作会带动脚底。可以边播放边切换表情、转头、点头或挥手。
 
 1. 点 **并排对比**，左边为原分层，右边为补画后。两侧共用眨眼时刻、表情与动作指令。点 **头发** 看发根、发梢与刘海投影，点 **手和袖口** 看手掌、袖口及胸针。
 2. 点 **移开刘海** 或 **查看脸底** 检查额头和眼眶下的肤色。点 **移开双手** 看袖口，点 **移开双袖** 看肩带、领口和上衣，点 **移开围裙** 看裙褶。**查看后发** 会临时隐藏前发、脸和装饰。并排时只移开右边的遮挡物。
 3. **单层查看** 可选 23 张补画贴图。单层的 **保存原图层** 提供未变形的透明 PNG，原点和尺寸见下拉框下方。组合模式的 **保存透明图** 保存当前取景，背景不进图。按 **显示全部** 恢复遮挡，按 **复位** 恢复默认并继续播放。
 4. 拖动时间条可暂停在一帧，速度可降到 ¼ 倍。呼吸幅度设为 0 会停住自主摆动，自动眨眼和说话有各自的开关。发梢、手腕和尾鳍可分别调到 0–150%，0 表示关闭该部位额外的摆动，仍保留身体带动和手动动作。
 
-![原分层与补画后的待机对比](demo/screenshots/12_idle_compare.png)
+![原分层与补画后的待机对比](https://github.com/luodenghua327/dsh-whaleLive2D/raw/main/demo/screenshots/12_idle_compare.png)
 
 正面默认优先用 WebGL 2 对各个部件做局部网格形变。设备不支持或图形上下文丢失时，自动用 Canvas 2D 对同一套补画做逐层变换，弯曲细节会减少。补画素材缺失时，插件主页面会退回原分层。独立的补画检查页会提示素材不完整。
 
-补画依据已有轮廓、阴影和颜色推绘。详情见 [素材清单与分层稿导出方法](ASSETS.md) 和 [12 个表情](demo/screenshots/11_idle_expressions.png)。这套分层仅用于正面木偶。其余 10 个视角仍为整图。播放下方单图动作时，包括正面在内，每一帧仍只使用所选的那张图。
+补画依据已有轮廓、阴影和颜色推绘。详情见 [素材清单与分层稿导出方法](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md) 和 [12 个表情](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/11_idle_expressions.png)。这套分层仅用于正面木偶。其余 10 个视角仍为整图。播放下方单图动作时，包括正面在内，每一帧仍只使用所选的那张图。
 
 ```js
 // whale 为 createWhaleLive2d() 的返回值。默认已开启正面待机。
@@ -49,11 +49,11 @@ whale.setParams({ breath: 0.85, hairSway: 1.2, handSway: 0.8, tailSway: 1 });
 
 ## 0.1.4 单图姿态动画
 
-**解压后双击 [姿态动画室.html](demo/姿态动画室.html)**。11 张姿态图和动作设置都装在这一个文件里。可以单独复制到本机其他目录，用最新版 Edge 或 Chrome 离线打开，无需安装软件或启动服务。
+**解压后双击 [姿态动画室.html](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/姿态动画室.html)**。11 张姿态图和动作设置都装在这一个文件里。可以单独复制到本机其他目录，用最新版 Edge 或 Chrome 离线打开，无需安装软件或启动服务。
 
 ### 先看一段完整动作
 
-点 **串联动作 → 载入六连演示**，再点 **预览** 放大观看。空格或点击放大的画面可以暂停、继续，按 Esc 回到编辑器。[六连演示 JSON](demo/sequences/showcase.json) 含 84 个关键帧，时间轴长 18.385 秒。载入演示会替换当前动作，可撤销。
+点 **串联动作 → 载入六连演示**，再点 **预览** 放大观看。空格或点击放大的画面可以暂停、继续，按 Esc 回到编辑器。[六连演示 JSON](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/sequences/showcase.json) 含 84 个关键帧，时间轴长 18.385 秒。载入演示会替换当前动作，可撤销。
 
 | 播放顺序 | 预设 | 适合观察的细节 |
 |---|---|---|
@@ -64,7 +64,7 @@ whale.setParams({ breath: 0.85, hairSway: 1.2, handSway: 0.8, tailSway: 1 });
 | 5 | 空中翻转 `tumble` | 腾空时顺时针翻转一周，落地后回位 |
 | 6 | 起伏漂游 `drift` | 沿缓弧上下移动，配合侧身与倾斜 |
 
-![姿态动画室界面](demo/screenshots/10_pose_studio.png)
+![姿态动画室界面](https://github.com/luodenghua327/dsh-whaleLive2D/raw/main/demo/screenshots/10_pose_studio.png)
 
 ### 编排自己的动作
 
@@ -80,7 +80,7 @@ whale.setParams({ breath: 0.85, hairSway: 1.2, handSway: 0.8, tailSway: 1 });
 - **动作文件 JSON** 保存关键帧与播放设置，使用已有姿态 ID，不包含图片和舞台背景。可以回到动画室继续编辑，也可以在原插件演示页点 **播放动作文件 · JSON**。导入上限为 1 MB。
 - **当前画面 PNG** 保存 1600 × 1000 画面，不含轨迹和辅助线。选棋盘格背景可以得到透明图。
 - **录制一遍** 按当前倍速从头录制一遍无声视频。请将页面保持在前台，切到后台会取消录制。支持录制的浏览器会按可用格式保存 WebM 或 MP4。透明背景录制时使用白底。实时录制受浏览器帧率影响。
-- 插件页面点 **返回木偶** 可恢复原来的分层表情和口型。在单图动作中，连正面也使用 `assets/views/front.png`。每个时刻只绘制一张完整姿态图，图片和镜像在换帧时切换。两张图之间只对整体位置、角度和缩放做连续变换，原图中的五官与四肢保持原样。
+- 插件页面点 **返回木偶** 可恢复原来的分层表情和口型。在单图动作中，连正面也使用 [`assets/views/front.png`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/assets/views/front.png)。每个时刻只绘制一张完整姿态图，图片和镜像在换帧时切换。两张图之间只对整体位置、角度和缩放做连续变换，原图中的五官与四肢保持原样。
 
 ### 关键帧参数
 
@@ -98,7 +98,7 @@ whale.setParams({ breath: 0.85, hairSway: 1.2, handSway: 0.8, tailSway: 1 });
 | `teleport`、`flip` | 分别控制到下一帧的位置瞬移和本帧的水平镜像，默认均为 false |
 | `speed`、`loop` | 整段动作的倍速（0.1–4）和循环开关，放在 `frames` 数组外 |
 
-以下动作从左边起跳，落在右边，再瞬移回中央。可以直接导入随包的 [跳过去再闪回](demo/sequences/jump-flash.json)，也可以把下面的内容保存为 JSON。
+以下动作从左边起跳，落在右边，再瞬移回中央。可以直接导入随包的 [跳过去再闪回](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/sequences/jump-flash.json)，也可以把下面的内容保存为 JSON。
 
 ```json
 {
@@ -151,7 +151,7 @@ whale.playSequence(clip);
 | 视角一：大角度面对屏幕 | 仰头向上看、低头向下看、身体向左转仍面向屏幕、身体向右转仍面向屏幕（共 4 个） | 新增 |
 | 视角二：整体转身 | 左前四分之三、右前四分之三、左侧、右侧、后四分之三、背面（共 6 个；正面用原有分层木偶） | 新增 |
 
-每个素材文件的来源见 [ASSETS.md](ASSETS.md)。演示页里标红“新”的按钮就是新增素材。
+每个素材文件的来源见 [ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md)。演示页里标红“新”的按钮就是新增素材。
 
 **普通木偶模式的视角限制**　 正面是分层木偶，有待机、眨眼、视线、头发、鱼鳍、尾巴等动作。大角度和转身视角是整张静态 PNG（只有轻微的呼吸起伏），这些视角下不能切换表情、眨眼或张嘴。转身动作 `spin` 会依次切换转身视角，模拟转一圈。
 
@@ -159,49 +159,48 @@ whale.playSequence(clip);
 
 正面用独立的眼白、蓝色虹膜、眼眶和左右睫毛组成常态眼睛。切换为难过、生气或困倦时，整组替换为配套的眼型和虹膜。难过使用较低的双高光，生气使用较小的斜高光。上睫毛主体约 16–19 像素，侧边与下眼眶约 10–11 像素，均按原画尺寸计算。原始 Eyes.png 保留作对照。
 
-沿用默认睁眼的表情支持自动眨眼和 eyeOpen 控制。眨眼经过三档半睁眼型，闭合量超过 0.55 后只显示闭眼线。其他表情优先使用指定眼型。眼睛始终画在刘海下方。详见 [眼部制作说明](ASSETS.md)。
+沿用默认睁眼的表情支持自动眨眼和 eyeOpen 控制。眨眼经过三档半睁眼型，闭合量超过 0.55 后只显示闭眼线。其他表情优先使用指定眼型。眼睛始终画在刘海下方。详见 [眼部制作说明](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md)。
 
 ## 目录
 
-```text
-dsh-whale-live2d/
-  package.json          DSH 插件清单（name: dsh-whale-live2d；dsh.bundle.patch；files 白名单）
-  pilosa.plugin.json      pilosa 客户端声明文件（plugin-templates.md 建议项；DSH 宿主忽略）
-  src/index.mjs         插件入口 apply(ctx, config)；服务 whaleLive2d；本机控制桥
-  src/pose-sequence.mjs    单图姿态时间轴、变换和绘制
-  src/controller.mjs    控制核心 WhaleController（AI API 与 MCP 共用）
-  runtime/model.json    图层、锚点、表情、视角、动作定义
-  runtime/whale-puppet.mjs  浏览器端分层木偶渲染器
-  runtime/idle-pose.mjs     正面呼吸、眨眼与各部件的变换
-  runtime/idle-rig.mjs      WebGL 2 网格与 Canvas 2D 兼容绘制
-  runtime/head-press.mjs    头部点击判定、全身挤压与回弹
-  demo/待机与补画.html   独立预览与图层检查
-  scripts/build-idle.mjs    离线待机页生成脚本
-  mcp/server.mjs        MCP 兜底服务（stdio，零依赖）
-  demo/index.html       本地演示页（网页容器，支持拖动角色自由移动）
-  demo/page-drag.mjs    网页容器内拖动移动与头部边界约束（纯函数可单测）
-  desktop/              Windows 桌面透明置顶悬浮窗（Electron 可选组件：main.mjs / stage.mjs / rotation-buffer.mjs / pet.html / preload.cjs / start.cmd）
-  demo/姿态动画室.html   双击即可使用的独立编辑器
-  demo/studio.*         编辑器页面、样式与逻辑
-  demo/sequences/       可导入的动作文件
-  scripts/build-studio.mjs  离线编辑器生成脚本
-  demo/screenshots/     演示截图
-  scripts/serve-demo.mjs 启动演示与控制桥
-  assets/idle|layers|expr|views  补画、原分层、表情和整图
-  test/                 测试
-  tools/                素材制作脚本（追溯用）
-  ASSETS.md             素材来源清单
-  LICENSE                MIT 许可全文
-  LICENSE-ASSETS.md     素材来源自述与 MIT 授权说明
-  cordis.patch.yml      DSH 组合包层（package.json 的 dsh.bundle.patch 引用）
-  locale/               DSH 展示元信息（en/zh：标题、描述、详情页路径）
-  docs/                 DSH 详情页图（preview.svg）与 DETAIL 文档
-  PROVENANCE.md         代码/素材来源、致谢与 takedown 说明
-```
+- [`package.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/package.json) — DSH 插件清单（`name: dsh-whale-live2d`；`dsh.bundle.patch`；`files` 白名单）
+- [`pilosa.plugin.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/pilosa.plugin.json) — pilosa 客户端声明文件（plugin-templates.md 建议项；DSH 宿主忽略）
+- [`src/index.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/src/index.mjs) — 插件入口 `apply(ctx, config)`；服务 `whaleLive2d`；本机控制桥
+- [`src/pose-sequence.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/src/pose-sequence.mjs) — 单图姿态时间轴、变换和绘制
+- [`src/controller.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/src/controller.mjs) — 控制核心 `WhaleController`（AI API 与 MCP 共用）
+- [`runtime/model.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/model.json) — 图层、锚点、表情、视角、动作定义
+- [`runtime/whale-puppet.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/whale-puppet.mjs) — 浏览器端分层木偶渲染器
+- [`runtime/idle-pose.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/idle-pose.mjs) — 正面呼吸、眨眼与各部件的变换
+- [`runtime/idle-rig.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/idle-rig.mjs) — WebGL 2 网格与 Canvas 2D 兼容绘制
+- [`runtime/head-press.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/head-press.mjs) — 头部点击判定、全身挤压与回弹
+- [`demo/待机与补画.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html) — 独立预览与图层检查
+- [`scripts/build-idle.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/scripts/build-idle.mjs) — 离线待机页生成脚本
+- [`mcp/server.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/mcp/server.mjs) — MCP 兜底服务（stdio，零依赖）
+- [`demo/index.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/index.html) — 本地演示页（网页容器，支持拖动角色自由移动）
+- [`demo/page-drag.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/page-drag.mjs) — 网页容器内拖动移动与头部边界约束（纯函数可单测）
+- [`desktop/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/desktop) — Windows 桌面透明置顶悬浮窗（Electron 可选组件：[`main.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/main.mjs) / [`stage.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/stage.mjs) / [`rotation-buffer.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/rotation-buffer.mjs) / [`pet.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/pet.html) / [`preload.cjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/preload.cjs) / [`start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd)；详见 [`desktop/README.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/README.md)）
+- [`demo/姿态动画室.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/姿态动画室.html) — 双击即可使用的独立编辑器
+- [`demo/studio.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/studio.html) · [`demo/studio.css`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/studio.css) · [`demo/studio.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/studio.mjs) — 编辑器页面、样式与逻辑
+- [`demo/sequences/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/demo/sequences) — 可导入的动作文件（[`showcase.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/sequences/showcase.json)、[`jump-flash.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/sequences/jump-flash.json)）
+- [`scripts/build-studio.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/scripts/build-studio.mjs) — 离线编辑器生成脚本
+- [`demo/screenshots/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/demo/screenshots) — 演示截图（见下方截图清单）
+- [`scripts/serve-demo.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/scripts/serve-demo.mjs) — 启动演示与控制桥
+- [`assets/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets) — 补画、原分层、表情和整图（[`assets/idle`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets/idle)、[`assets/layers`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets/layers)、[`assets/expr`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets/expr)、[`assets/views`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets/views)）
+- [`test/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/test) — 测试
+- [`tools/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/tools) — 素材制作脚本（追溯用）
+- [`ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md) — 素材来源清单
+- [`LICENSE`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE) — MIT 许可全文
+- [`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md) — 素材来源自述与 MIT 授权说明
+- [`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md) — 代码/素材来源、致谢与 takedown 说明
+- [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml) — DSH 组合包层（[`package.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/package.json) 的 `dsh.bundle.patch` 引用）
+- [`locale/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/locale) — DSH 展示元信息（en/zh：标题、描述、详情页路径）
+- [`docs/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/docs) — DSH 详情页图（[`docs/preview.svg`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/preview.svg)）与 [`docs/DETAIL.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.md) / [`docs/DETAIL.zh.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.zh.md)
+- [`screenshots.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/screenshots.json) — 市场截图清单（`demo/screenshots/` 下 6 张）
+- [`README.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md) — 本文件
 
 ## 在 DSH 中安装（推荐）
 
-**要求**：DSH `0.2.2-rc.5` 实测（`package.json` 声明 `engines.dsh: ">=0.2.2-rc.5"`；0.3 / 0.4 未实测）。插件本体零 npm 依赖、无构建脚本，从 npm 或 GitHub 安装都不需要允许构建脚本（allowBuilds）。**发布渠道**：npm 包 `dsh-whale-live2d` 与 GitHub 仓库 `luodenghua327/dsh-whaleLive2D` 内容一致（同一 `files` 白名单），任选其一安装即可。
+**要求**：DSH `0.2.2-rc.5` 实测（[`package.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/package.json) 声明 `engines.dsh: ">=0.2.2-rc.5"`；0.3 / 0.4 未实测）。插件本体零 npm 依赖、无构建脚本，从 npm 或 GitHub 安装都不需要允许构建脚本（allowBuilds）。**发布渠道**：npm 包 `dsh-whale-live2d` 与 GitHub 仓库 `luodenghua327/dsh-whaleLive2D` 内容一致（同一 `files` 白名单），任选其一安装即可。
 
 **方式 A（DSH Desktop / Web 界面）**：插件页 → **添加插件** → **安装第三方插件** → 填 `dsh-whale-live2d`（npm 包名，推荐；发布不足 24 小时时填 `dsh-whale-live2d@0.1.8`）或 `github:luodenghua327/dsh-whaleLive2D`（或完整仓库 URL）→ 安装 → 启用；安装/启用后重启 DSH 或按页面提示激活。
 
@@ -214,32 +213,32 @@ dsh plugin --profile <profile> add github:luodenghua327/dsh-whaleLive2D   # 或�
 dsh --profile <profile> --dump-config     # 应看到 "# == dsh-whale-live2d" 这一层
 ```
 
-`<profile>` 换成你的 profile（例如 `web`；桌面版通常是 `desktop`）。撤销：`dsh plugin --profile <profile> remove dsh-whale-live2d`（同时移除依赖与层）。
+`<profile>` 换成你的 profile（例如 `web`；桌面版通常是 [`desktop`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/desktop)）。撤销：`dsh plugin --profile <profile> remove dsh-whale-live2d`（同时移除依赖与层）。
 
 **方式 C（本地目录 / 离线）**：`dsh plugin --profile <profile> add <本目录绝对路径>`（以 link 方式装本目录），或按“其他宿主”一节把目录放进宿主插件目录。
 
-**说明（安装内容）**：npm 包与 `github:` 安装的内容一致，都按 `package.json` 的 `files` 白名单打包：含 `src/`、`runtime/`、`assets/`、`mcp/`、`scripts/`、`tools/`、`locale/`、`docs/`、`test/`、`demo/`（含截图与两个离线单文件页）与 `desktop/` 源码；**不含** `desktop/node_modules`（Electron 由 `start.cmd` 首次安装）与 `.git`。完整仓库（`git clone`）另带 `.gitignore` 与提交历史。
+**说明（安装内容）**：npm 包与 `github:` 安装的内容一致，都按 [`package.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/package.json) 的 `files` 白名单打包：含 `src/`、`runtime/`、`assets/`、`mcp/`、`scripts/`、`tools/`、`locale/`、`docs/`、`test/`、`demo/`（含截图与两个离线单文件页）与 `desktop/` 源码；**不含** `desktop/node_modules`（Electron 由 [`start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd) 首次安装）与 `.git`。完整仓库（`git clone`）另带 [`.gitignore`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/.gitignore) 与提交历史。
 
 **启用后得到什么**
-- AI 工具 `dsh-whale-live2d__invoke`：`{method, args}`，可切表情、视角（大角度/转身）、嘴型、视线、动作、整体位移/旋转、播放姿态序列（方法表见 [AI 控制 API](#ai-控制-api)）。
+- AI 工具 `dsh-whale-live2d__invoke`：`{method, args}`，可切表情、视角（大角度/转身）、嘴型、视线、动作、整体位移/旋转、播放姿态序列（方法表见 [AI 控制 API](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md#ai-控制-api)）。
 - 服务 `ctx.whaleLive2d`（cordis `provide`；`getState()` 里的 `toolRegistered` 可自查工具是否登记成功）。
 - **不注入 DSH 网页界面**：聊天页里不会出现鲸鱼娘。角色显示走任一方式：
-  1. 离线演示页：`npm run demo` → 打开 `http://127.0.0.1:8765/`（零依赖，Node ≥18）；或直接双击 `demo/待机与补画.html`、`demo/姿态动画室.html`（两个离线单文件随仓库提供）。
-  2. Windows 桌面透明置顶悬浮窗：`desktop/start.cmd`（或 `npm --prefix desktop start`；可选组件，仅 Windows）。`desktop/` 源码随仓库与 `github:` 安装提供；`desktop/node_modules` 不入包，首次运行 `start.cmd` 会联网安装 Electron（约 370 MB，之后离线可用）。默认连 `http://127.0.0.1:8765` 的本机控制桥，可用 `--bridge <url>` / `--no-bridge` 调整；需先开桥（见下一条）才有 AI 同步。
-  3. 打开本机控制桥（默认关闭；`GET /api/state`、`GET /api/events`、`POST /api/invoke`、`/demo/`）：在你 profile 的 `cordis.patch.yml` 里按 id 覆盖本插件行的 `config`（**不要改本仓库的 `cordis.patch.yml`**）：
+  1. 离线演示页：`npm run demo` → 打开 `http://127.0.0.1:8765/`（零依赖，Node ≥18）；或直接双击 [`demo/待机与补画.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html)、[`demo/姿态动画室.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/姿态动画室.html)（两个离线单文件随仓库提供）。
+  2. Windows 桌面透明置顶悬浮窗：[`desktop/start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd)（或 `npm --prefix desktop start`；可选组件，仅 Windows）。`desktop/` 源码随仓库与 `github:` 安装提供；`desktop/node_modules` 不入包，首次运行 [`start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd) 会联网安装 Electron（约 370 MB，之后离线可用）。默认连 `http://127.0.0.1:8765` 的本机控制桥，可用 `--bridge <url>` / `--no-bridge` 调整；需先开桥（见下一条）才有 AI 同步。
+  3. 打开本机控制桥（默认关闭；`GET /api/state`、`GET /api/events`、`POST /api/invoke`、`/demo/`）：在你 profile 的 [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml) 里按 id 覆盖本插件行的 `config`（**不要改本仓库的 [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml)**）：
      ```yaml
      - id: dsh-whale-live2d
        name: dsh-whale-live2d
        config: { bridgePort: 8765 }
      ```
-     桥只监听 `127.0.0.1`，默认拒绝浏览器跨站访问，见 [安全说明](#安全说明)。
+     桥只监听 `127.0.0.1`，默认拒绝浏览器跨站访问，见 [安全说明](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md#安全说明)。
 
 **卸载**：插件页停用/卸载，或 `dsh plugin --profile <profile> remove dsh-whale-live2d`。插件不写配置/用户数据；关闭后不再注册工具与服务。
 
 **局限（如实）**
 - 跨平台：工具、演示页、MCP 在 Windows / macOS / Linux 都可用（Node ≥18）；桌面悬浮窗仅 Windows（Electron）。
 - 没有 DSH 内嵌 UI / 侧栏入口；要在 DSH 页面里直接看到角色，目前请用独立演示页或桌面悬浮窗。
-- 头部按压为点按触发、自动回弹；不是“按住保持”（与参考的 dsh-whale-widget 不同，出处见 [致谢与出处](#致谢与出处)）。
+- 头部按压为点按触发、自动回弹；不是“按住保持”（与参考的 dsh-whale-widget 不同，出处见 [致谢与出处](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md#致谢与出处)）。
 
 ## 其他宿主 / 直接引用（pilosa / 旧 lfai 等）
 
@@ -253,7 +252,7 @@ const whale = ctx.whaleLive2d;       // 或 ctx.provide 注册的服务
 
 `apply` 会把控制 API 以服务名 `whaleLive2d` 提供给宿主；宿主有工具登记接口（`ctx.tools`、`ctx.pilosa.tools` 或旧式 `ctx.lfai.tools`）时，还会登记低风险指令 `dsh-whale-live2d__invoke`（dsh ToolDefinition 形态：`parameters` + `output.schema` / `output.render` + `execute`）。装载时不启动外部进程、不写文件。`config.enabled === false` 时不加载；`config.bridgePort` 默认关闭（未设 / `null` / `false` 均不启动本机控制桥）。
 
-本插件按 dsh / cordis 兼容形态导出：只导出命名 `apply` 与 `export const inject = []`，不导出 `default`（dsh/cordis 对带 `default` 的模块会忽略命名 `export const inject`）；`pilosa` / `lfai` / `tools` 服务均按可选注入守卫读取，不依赖任何必需服务，可被原版 DSH 组合包挂载（隔离 profile 的 link 与 `github:` 直装均已实测；pilosa 客户端自带插件版 `pilosa-whale-live2d` 未用本包单独实测；`pilosa.plugin.json` 为 pilosa 客户端声明文件，DSH 宿主忽略）。插件分级标记为可选档：`feature` 回执固定五字段 `{ id: "WHALE-LIVE2D", tier: "optional", optional: true, defaultEnabled: false, enabled }`，`getState()` / `getFeature()` 均带该标记（`enabled` 如实反映当前配置是否启用）。
+本插件按 dsh / cordis 兼容形态导出：只导出命名 `apply` 与 `export const inject = []`，不导出 `default`（dsh/cordis 对带 `default` 的模块会忽略命名 `export const inject`）；`pilosa` / `lfai` / [`tools`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/tools) 服务均按可选注入守卫读取，不依赖任何必需服务，可被原版 DSH 组合包挂载（隔离 profile 的 link 与 `github:` 直装均已实测；pilosa 客户端自带插件版 `pilosa-whale-live2d` 未用本包单独实测；[`pilosa.plugin.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/pilosa.plugin.json) 为 pilosa 客户端声明文件，DSH 宿主忽略）。插件分级标记为可选档：`feature` 回执固定五字段 `{ id: "WHALE-LIVE2D", tier: "optional", optional: true, defaultEnabled: false, enabled }`，`getState()` / `getFeature()` 均带该标记（`enabled` 如实反映当前配置是否启用）。
 
 ## AI 控制 API
 
@@ -345,11 +344,11 @@ npm run demo            # 或 node scripts/serve-demo.mjs 8765
 
 ### 网页容器内拖动角色自由移动（以头部外接框为边界约束）
 
-主演示页（`demo/index.html`）的舞台（`#stage`）是网页容器。用鼠标左键 / 触屏按住角色拖动，角色会跟随指针自由移动；松手停在当前位置。边界约束以 **头部外接框** 为准：**头部四边全程留在舞台内可见**，拖到四边时头部贴边即止；身体、裙子、尾巴等可以正常超出舞台并被 `#stage` 裁切。
+主演示页（[`demo/index.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/index.html)）的舞台（`#stage`）是网页容器。用鼠标左键 / 触屏按住角色拖动，角色会跟随指针自由移动；松手停在当前位置。边界约束以 **头部外接框** 为准：**头部四边全程留在舞台内可见**，拖到四边时头部贴边即止；身体、裙子、尾巴等可以正常超出舞台并被 `#stage` 裁切。
 
-- 正面头部外接框取呆毛 / 后发 / 脸 / 刘海 / 鲸鱼耳鳍的透明通道并集 `(139,400)-(966,1057)`（模型 1152×2048 坐标），四周预留 `HEAD_PAD = 24` 模型像素余量以覆盖呼吸、摆动与轻转头，归一化后为 `FRONT_HEAD_BOX`（定义见 `demo/page-drag.mjs`）。
-- 窗口尺寸变化、视角切换或单图动作进出后自动按当前头部框重新夹取；`复位` 按钮让角色回舞台中央（布局居中后按头部框再夹一次；当头部框比舞台还大时，把头部居中摆放）。其它视角用 `runtime/head-press.mjs` 的 `HEAD_AREAS` 估算头部框（`headBoxFromArea`）；单图动作帧内头部随整图运动，保守按整张画布约束。
-- 实现见 `demo/page-drag.mjs`（`headRect` / `computeBounds` / `clampPosition` 纯几何函数 + `createPageDrag` 指针绑定，零依赖），测试见 `test/page-drag.test.mjs`（P1–P9：整框回退、头部纯几何夹取、拖出身体头部不裁切、头部贴边即止、缩窗重夹、超大头部居中、复位、动态头部框、`object-fit: contain` 内容区）。
+- 正面头部外接框取呆毛 / 后发 / 脸 / 刘海 / 鲸鱼耳鳍的透明通道并集 `(139,400)-(966,1057)`（模型 1152×2048 坐标），四周预留 `HEAD_PAD = 24` 模型像素余量以覆盖呼吸、摆动与轻转头，归一化后为 `FRONT_HEAD_BOX`（定义见 [`demo/page-drag.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/page-drag.mjs)）。
+- 窗口尺寸变化、视角切换或单图动作进出后自动按当前头部框重新夹取；`复位` 按钮让角色回舞台中央（布局居中后按头部框再夹一次；当头部框比舞台还大时，把头部居中摆放）。其它视角用 [`runtime/head-press.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/runtime/head-press.mjs) 的 `HEAD_AREAS` 估算头部框（`headBoxFromArea`）；单图动作帧内头部随整图运动，保守按整张画布约束。
+- 实现见 [`demo/page-drag.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/page-drag.mjs)（`headRect` / `computeBounds` / `clampPosition` 纯几何函数 + `createPageDrag` 指针绑定，零依赖），测试见 [`test/page-drag.test.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/test/page-drag.test.mjs)（P1–P9：整框回退、头部纯几何夹取、拖出身体头部不裁切、头部贴边即止、缩窗重夹、超大头部居中、复位、动态头部框、`object-fit: contain` 内容区）。
 
 交互验证方式（本机）：
 
@@ -360,7 +359,7 @@ npm run demo            # 或 node scripts/serve-demo.mjs 8765
 
 ### 整体图像实时位移/旋转（MCP 控制，头部不越界、身体可裁切）
 
-`setTransform` / `nudgeTransform` 对整个画面施加真实的 CSS `translate(tx, ty) rotate(deg)`（`transform-origin: 50% 50%`），不是切换预置视角或旋转状态；`rotation` 顺时针为正。渲染层用 `src/transform-bounds.mjs` 的 `rotatedHeadAabb` / `transformBounds` / `resolveTransformPixels` 计算旋转后的头部外接框 AABB，并夹取整体平移，保证整个头部始终完整留在舞台（网页 `#stage`）或窗口内；身体、裙摆、尾巴可以超出渲染范围被裁切。头部 AABB 比渲染范围还大时把头部居中。网页演示页的鼠标拖动位移（`createPageDrag.state`）与 AI 整体变换叠加，拖动边界同样按旋转后的头部 AABB 重新计算；`resetTransform` 归零时网页同时把拖动位移复位回默认位置。桌面悬浮窗升级为“屏幕工作区即渲染范围”：以头部框中心为旋转锚点（`HEAD_ANCHOR`），旋转只对画布做 CSS `rotate()`，主进程按绕锚点旋转后的包围盒实时扩缩透明窗口（90°→640×360，135°→708×708），画布在窗口内按 `canvasLeft/canvasTop` 摆放；x/y 百分比位移改为移动窗口；头部 AABB 夹在屏幕工作区内，身体只可能被屏幕边缘裁切；透明区域鼠标穿透（仅角色实体像素接收拖动/右键）。
+`setTransform` / `nudgeTransform` 对整个画面施加真实的 CSS `translate(tx, ty) rotate(deg)`（`transform-origin: 50% 50%`），不是切换预置视角或旋转状态；`rotation` 顺时针为正。渲染层用 [`src/transform-bounds.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/src/transform-bounds.mjs) 的 `rotatedHeadAabb` / `transformBounds` / `resolveTransformPixels` 计算旋转后的头部外接框 AABB，并夹取整体平移，保证整个头部始终完整留在舞台（网页 `#stage`）或窗口内；身体、裙摆、尾巴可以超出渲染范围被裁切。头部 AABB 比渲染范围还大时把头部居中。网页演示页的鼠标拖动位移（`createPageDrag.state`）与 AI 整体变换叠加，拖动边界同样按旋转后的头部 AABB 重新计算；`resetTransform` 归零时网页同时把拖动位移复位回默认位置。桌面悬浮窗升级为“屏幕工作区即渲染范围”：以头部框中心为旋转锚点（`HEAD_ANCHOR`），旋转只对画布做 CSS `rotate()`，主进程按绕锚点旋转后的包围盒实时扩缩透明窗口（90°→640×360，135°→708×708），画布在窗口内按 `canvasLeft/canvasTop` 摆放；x/y 百分比位移改为移动窗口；头部 AABB 夹在屏幕工作区内，身体只可能被屏幕边缘裁切；透明区域鼠标穿透（仅角色实体像素接收拖动/右键）。
 
 交互验证方式（本机）：
 
@@ -376,7 +375,7 @@ npm run demo            # 或 node scripts/serve-demo.mjs 8765
 
 **右键原生菜单**：置顶显示（开关）、表情（12 项）、动作（6 项）、视角（基础/大角度/转身）、姿态动画（6 个预设 + 停止）、大小（小 280 / 中 360 / 大 450 宽）、回到右下角、重置角色、退出。
 
-启动方式：双击 `desktop/start.cmd`（需 PATH 上有 Node ≥ 18 与 npm；首次自动联网安装 Electron，约 370 MB，之后离线运行）；或在插件根目录执行 `npm --prefix desktop start`。细节见 [desktop/README.md](desktop/README.md)。桌面悬浮窗是可选组件，不影响插件核心零依赖与既有网页演示。
+启动方式：双击 [`desktop/start.cmd`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/start.cmd)（需 PATH 上有 Node ≥ 18 与 npm；首次自动联网安装 Electron，约 370 MB，之后离线运行）；或在插件根目录执行 `npm --prefix desktop start`。细节见 [desktop/README.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/README.md)。桌面悬浮窗是可选组件，不影响插件核心零依赖与既有网页演示。
 
 URL 参数可用于截图：`?expression=angry`、`?view=turn_back`、`?lookX=0.5&lookY=-0.3`、`?mouthOpen=1`、`?talking=1`、`?blink=1`、`?motion=spin`、`?t=1.0`（固定时间）、`?idle=0`、`?panel=0`（隐藏面板）。带预设参数时页面不跟随控制桥，加 `&bridge=1` 可以恢复跟随。
 
@@ -384,23 +383,23 @@ URL 参数可用于截图：`?expression=angry`、`?view=turn_back`、`?lookX=0.
 
 | 文件 | 内容 |
 |---|---|
-| 01_default_front.png | 0.1.3 默认正面（原分层） |
-| 02_new_expression_angry.png | 新增表情：生气 |
-| 03_new_large_angle_look_up.png | 新增大角度：仰头向上看 |
-| 04_new_large_angle_turn_right_face_viewer.png | 新增大角度：身体向右转仍面向屏幕 |
-| 05_new_turnaround_side_left.png | 新增转身：左侧 |
-| 06_new_turnaround_back.png | 新增转身：背面 |
-| 07_expressions_grid.png | 12 个表情总览 |
-| 08_views_grid_large_angle_and_turnaround.png | 正面 + 4 个大角度 + 6 个转身视角总览 |
-| 09_blink_look_mouth.png | 眨眼、视线、张嘴 |
-| 10_pose_studio.png | 姿态动画室与关键帧时间轴 |
-| 11_idle_expressions.png | 0.1.5 补画后 12 个表情 |
-| 12_idle_compare.png | 正面待机原分层与新版并排对比 |
-| 13_underpaint.png | 移开遮挡物后可见的补画 |
-| 14_head_press.png | 点击头部后的全身压缩、回弹与复位 |
-| expr_sheet_split.png | 0.1.3 眼睛与脸分离后的 12 个表情头部预览 |
+| [01_default_front.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/01_default_front.png) | 0.1.3 默认正面（原分层） |
+| [02_new_expression_angry.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/02_new_expression_angry.png) | 新增表情：生气 |
+| [03_new_large_angle_look_up.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/03_new_large_angle_look_up.png) | 新增大角度：仰头向上看 |
+| [04_new_large_angle_turn_right_face_viewer.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/04_new_large_angle_turn_right_face_viewer.png) | 新增大角度：身体向右转仍面向屏幕 |
+| [05_new_turnaround_side_left.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/05_new_turnaround_side_left.png) | 新增转身：左侧 |
+| [06_new_turnaround_back.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/06_new_turnaround_back.png) | 新增转身：背面 |
+| [07_expressions_grid.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/07_expressions_grid.png) | 12 个表情总览 |
+| [08_views_grid_large_angle_and_turnaround.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/08_views_grid_large_angle_and_turnaround.png) | 正面 + 4 个大角度 + 6 个转身视角总览 |
+| [09_blink_look_mouth.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/09_blink_look_mouth.png) | 眨眼、视线、张嘴 |
+| [10_pose_studio.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/10_pose_studio.png) | 姿态动画室与关键帧时间轴 |
+| [11_idle_expressions.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/11_idle_expressions.png) | 0.1.5 补画后 12 个表情 |
+| [12_idle_compare.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/12_idle_compare.png) | 正面待机原分层与新版并排对比 |
+| [13_underpaint.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/13_underpaint.png) | 移开遮挡物后可见的补画 |
+| [14_head_press.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/14_head_press.png) | 点击头部后的全身压缩、回弹与复位 |
+| [expr_sheet_split.png](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/screenshots/expr_sheet_split.png) | 0.1.3 眼睛与脸分离后的 12 个表情头部预览 |
 
-> 说明：01–06、09 等早期截图摄于 0.1.3 版，画面顶部仍带旧版“仅限非商业使用”文案；0.1.6 起页面文案与素材授权已改为 MIT 开源，以 `demo/index.html`、`LICENSE-ASSETS.md` 为准。
+> 说明：01–06、09 等早期截图摄于 0.1.3 版，画面顶部仍带旧版“仅限非商业使用”文案；0.1.6 起页面文案与素材授权已改为 MIT 开源，以 [`demo/index.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/index.html)、[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md) 为准。
 
 主页面的 `?rig=canvas` 可测试兼容模式。`?expression=blink` 和 `?expression=closed` 都能预览闭眼，插件 API 中的表情名仍为 `blink`。用 `?expression=sad&hairSway=1.25&handSway=0.8&tailSway=1&t=1.14` 可在同一时刻核对补画。连接本机控制桥时，主页面同步单图序列、木偶动作、手动眨眼和待机参数。双击打开的独立预览只由本地页面控制。
 
@@ -419,31 +418,33 @@ npm test
 ## 安全说明
 
 - **默认关闭控制桥**：`bridgePort` 未设 / `null` / `false` 时不监听任何端口；开启后只监听 `127.0.0.1`（`bridgeHost` 应保持回环地址，非回环 Host 请求会被 403 拒绝）。
-- **浏览器跨站防护**（发布前加固，F1–F10 测试覆盖）：Host 必须是回环地址（防 DNS rebinding），并校验 TCP 远端为回环地址（`forbidden_remote`）；带 `Origin` 的跨站请求一律 403 `forbidden_origin`；`Origin: null` 只允许 GET（`desktop/pet.html` 以 `file://` 打开后经 SSE 读状态），`POST /api/invoke` 拒绝 `Origin: null`（防沙箱 iframe / 本机任意网页调用控制接口），请求体上限 64 KiB（超限 413 `payload_too_large`）；静态文件仅限包内路径（前缀带路径分隔符）；同源 `/demo/` 页面与不带 `Origin` 的 MCP / curl / 测试请求照常。**这不是身份认证**：同一台机器上的其它本地进程仍可调用控制桥（本机回环桥的固有限制）；不需要桥时保持关闭即可。
+- **浏览器跨站防护**（发布前加固，F1–F10 测试覆盖）：Host 必须是回环地址（防 DNS rebinding），并校验 TCP 远端为回环地址（`forbidden_remote`）；带 `Origin` 的跨站请求一律 403 `forbidden_origin`；`Origin: null` 只允许 GET（[`desktop/pet.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/pet.html) 以 `file://` 打开后经 SSE 读状态），`POST /api/invoke` 拒绝 `Origin: null`（防沙箱 iframe / 本机任意网页调用控制接口），请求体上限 64 KiB（超限 413 `payload_too_large`）；静态文件仅限包内路径（前缀带路径分隔符）；同源 `/demo/` 页面与不带 `Origin` 的 MCP / curl / 测试请求照常。**这不是身份认证**：同一台机器上的其它本地进程仍可调用控制桥（本机回环桥的固有限制）；不需要桥时保持关闭即可。
 - **无网络外发**：插件不发起任何出站网络请求；控制桥只在回环地址提供 `/api/*` 与 `/demo/` 静态文件；演示页素材全部内嵌或来自插件目录。
 - 工具 `dsh-whale-live2d__invoke` 只改内存里的角色状态，不读写文件、不启动进程；`risk: 'low'` 不是 DSH 0.2.2-rc.5 的工具策略字段（`ctx.tools.register` 会忽略它）；需要审批/拦截请用 DSH 自身的工具策略。
 - 桌面悬浮窗（`desktop/`）：Electron 单实例、无边框透明、默认置顶；只连本机回环桥；只读写 `%APPDATA%\dsh-whale-live2d-desktop`。
 
 ## 验证记录
 
-- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 命名对齐后的 0.1.8）；Release `v0.1.8`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.8>（附 `dsh-whale-live2d.tgz`，约 37 MB，`npm pack` 产物，供无 npm 时的 tarball 安装/离线安装）；awesome-dsh-plugin 收录 PR [#26846](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26846) 已提（`category: fun`，含 `tarball`，无 `npm:` 键；仓库满 1 天后 gate 自动重跑）。
-- **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-link add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == dsh-whale-live2d` 层与 `config: {}`；在 profile 的 `cordis.patch.yml` 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
+- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 命名对齐后的 0.1.8）；Release `v0.1.8`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.8>（附 `dsh-whale-live2d.tgz`，约 37 MB，`npm pack` 产物，供无 npm 时的 tarball 安装/离线安装）；awesome-dsh-plugin 收录 PR [#26846](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26846) 已提（`category: fun`，已按 npm 源更新：去掉 `tarball` 行、无 `npm:` 键；`check` 通过，仅 `Submission gate` 因仓库未满 1 天为红，2026-12-27 20:19 HKT 后自动重跑）。
+- **npm 发布**（2026-12-26 20:33）：`dsh-whale-live2d@0.1.8` 已上线并成为 `latest`（tarball SHA1 `19616bb8d1fd5d2c32687082435b8e0204d25d2b`，37,076,866 B；npmmirror 已同步）。隔离 profile `npm-test` 用 `dsh plugin --profile npm-test add dsh-whale-live2d@0.1.8` 安装（5.7 s），`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动后 `/api/state` 返回 `toolRegistered: true`、演示页 200、跨站 `Origin` 403。注：发布不足 24 小时时 `dsh plugin add dsh-whale-live2d` 会被 PNPM 跳过，需写 `dsh-whale-live2d@0.1.8`。
+- **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-link add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == dsh-whale-live2d` 层与 `config: {}`；在 profile 的 [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml) 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
 - **GitHub 直装实测**（2026-12-26，隔离 `DSH_HOME` + 新 profile）：命名对齐前（`lfai-whale-live2d`）与命名对齐后（`dsh-whale-live2d`）均用 `dsh plugin --profile <新 profile> add github:luodenghua327/dsh-whaleLive2D` 安装成功（pnpm 11.28.5）；对齐后装入 `dsh-whale-live2d` 文件（含 `desktop/` 源码与 `demo/screenshots/`，不含 `desktop/node_modules`）；`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后桥 `GET /api/state` 返回 `toolRegistered: true`、`GET /` 演示页 200、跨站 `Origin` 请求 403。
-- **自动化**：`node --test test/*.test.mjs` 共 72 项全部通过（含控制桥安全栅栏 F1–F10、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；`demo/待机与补画.html` 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
-- **命名对齐（2026-12-26 晚）**：发布包、DSH 层 id、工具名、桌面组件、版权行统一为 `dsh-whale-live2d`（仓库名保持 `dsh-whaleLive2D`；`pilosa.plugin.json` 的 id/command 同步；服务回退 pilosa → lfai → tools）；素材来源改为作者本人确认（AI 绘制 + 人工补全；非独立核实）；本机路径清理为 `%USERPROFILE%`；仓库目录改为 `D:\LinuxForAi\dsh-whale-live2d`。
-- **收尾加固（2026-12-26 晚）**：`docs/DETAIL*.md` 写成完整详情页（头图 `preview.svg`）；`PROVENANCE.md`、`README.md`、`LICENSE-ASSETS.md`、`ASSETS.md` 增加“角色题材与来源”（社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象；参考过社区资料与 aigengtu 三视图，其中部分社区图标注 CC BY-NC-SA 4.0；**未直接使用站点图片**；角色题材与参考图第三方权利未逐一核实；素材为作者本人 AI 绘制/补全，作者确认）；清理本机路径（改为 `%USERPROFILE%`）；`pilosa.plugin.json` 进包；控制桥加远端回环校验、请求体上限、静态路径前缀分隔符；`PROVENANCE.md`/`LICENSE-ASSETS.md`/`desktop/README.md` 的转义反引号清理；Release 资产按新 commit 重新打包。
-- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `dsh-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin PR #26846 的合并（已提、gate 等仓库满 1 天自动重跑）；dshmarket 对无 npm 条目（走 tarball / 整仓源码）的实际安装（未实测）；Electron 悬浮窗在干净机器上的首次安装（本机 `desktop/node_modules` 已预装）。
+- **自动化**：`node --test test/*.test.mjs` 共 72 项全部通过（含控制桥安全栅栏 F1–F10、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；[`demo/待机与补画.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html) 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
+- **命名对齐（2026-12-26 晚）**：发布包、DSH 层 id、工具名、桌面组件、版权行统一为 `dsh-whale-live2d`（仓库名保持 `dsh-whaleLive2D`；[`pilosa.plugin.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/pilosa.plugin.json) 的 id/command 同步；服务回退 pilosa → lfai → tools）；素材来源改为作者本人确认（AI 绘制 + 人工补全；非独立核实）；本机路径清理为 `%USERPROFILE%`；仓库目录改为 `D:\LinuxForAi\dsh-whale-live2d`。
+- **收尾加固（2026-12-26 晚）**：[`docs/DETAIL*.md`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/docs) 写成完整详情页（头图 [`preview.svg`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/preview.svg)）；[`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)、[`README.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/README.md)、[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)、[`ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md) 增加“角色题材与来源”（社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象；参考过社区资料与 aigengtu 三视图，其中部分社区图标注 CC BY-NC-SA 4.0；**未直接使用站点图片**；角色题材与参考图第三方权利未逐一核实；素材为作者本人 AI 绘制/补全，作者确认）；清理本机路径（改为 `%USERPROFILE%`）；[`pilosa.plugin.json`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/pilosa.plugin.json) 进包；控制桥加远端回环校验、请求体上限、静态路径前缀分隔符；[`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)/[`LICENSE-ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)/[`desktop/README.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/desktop/README.md) 的转义反引号清理；Release 资产按新 commit 重新打包。
+- **链接修复（2026-12-26 晚）**：README 与随包文档里的文件、图片、锚点引用全部改为绝对 GitHub 链接（`https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/...`；GitHub、npm 包页、DSH 详情页 / dshmarket 等渲染处都可点）；目录改为可点击列表、截图表格加源文件链接；[`docs/DETAIL.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.md) / [`docs/DETAIL.zh.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/docs/DETAIL.zh.md) 的头图 `preview.svg` 保持相对路径（DSH 详情页按包内相对路径解析）。GitHub 上已生效；npm 包页的 README 是发布时快照，需要重新发布一版才会更新。
+- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `dsh-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin PR #26846 的合并（已提、gate 等仓库满 1 天自动重跑）；dshmarket 安装本包（npm 源）未单独实测；Electron 悬浮窗在干净机器上的首次安装（本机 `desktop/node_modules` 已预装）。
 
 ## 致谢与出处
 
 - **dsh-whale-widget**（v0.4.2，作者 MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License）：本插件 0.1.6 起“点头部 → 全身挤压 + 回弹”的动作与手感参考了它。沿用的参数：下压到高度 88% / 宽度 105%，以脚底（底部）为支点；0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 的带超调回弹曲线。参考项目在本机的安装位置为 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-whale-widget`。
   - 本插件为独立的 Canvas 2D 实现（点按触发：按下即完整播放 68ms 下压 + 220ms 回弹；松手不影响），**未使用参考项目的图片、声音或程序文件**。参考项目的交互是“按住保持压扁、松开回弹”，与本插件的点按行为不同。
-  - 参考项目的代码按 MIT 许可；其美术/音效素材不在 MIT 覆盖范围（见其 `PROVENANCE.md`），本插件未使用这些素材。
-  - 更细的来源记录见 [ASSETS.md](ASSETS.md) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
-- 角色素材来自作者本人的“DeepSeek 鲸鱼娘 v6”同人素材（AI 图像生成 + 手工补全/拆分/新增）；补画、拆分与新增素材的来源见 [ASSETS.md](ASSETS.md) 与 [PROVENANCE.md](PROVENANCE.md)。
+  - 参考项目的代码按 MIT 许可；其美术/音效素材不在 MIT 覆盖范围（见其 [`PROVENANCE.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)），本插件未使用这些素材。
+  - 更细的来源记录见 [ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md) 与 [LICENSE-ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。
+- 角色素材来自作者本人的“DeepSeek 鲸鱼娘 v6”同人素材（AI 图像生成 + 手工补全/拆分/新增）；补画、拆分与新增素材的来源见 [ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md) 与 [PROVENANCE.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)。
 
 ## 授权
 
-**MIT License**。本项目为非官方社区同人作品，与 DeepSeek 官方无关，未获得官方授权或背书。作者本人（仓库维护者）确认：角色美术素材由作者使用 AI 图像生成工具绘制，并在此基础上完成补全、拆分与新增（非独立核实，不构成法律结论）；代码与素材按 MIT 开源，版权行记为 `dsh-whale-live2d contributors`。详见 [LICENSE](LICENSE) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
+**MIT License**。本项目为非官方社区同人作品，与 DeepSeek 官方无关，未获得官方授权或背书。作者本人（仓库维护者）确认：角色美术素材由作者使用 AI 图像生成工具绘制，并在此基础上完成补全、拆分与新增（非独立核实，不构成法律结论）；代码与素材按 MIT 开源，版权行记为 `dsh-whale-live2d contributors`。详见 [LICENSE](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE) 与 [LICENSE-ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。
 
-**角色题材与来源**：角色为社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象，没有唯一标准人设；制作时参考过社区公开资料（社区资产库与 aigengtu.com 的大肥鱼三视图；该资料页把部分社区形象标注为 CC BY-NC-SA 4.0，并注明按非商业同人处理、不构成商业授权）。**本插件未直接使用上述站点的图片文件**；`assets/` 的原始层来自作者本人 `DeepSeek-Whale-Live2D` v6 交付包（19 个分层 PNG 与交付一致），补画与新增为作者本人所为；由 AI 图像工具生成后人工拆分补画（作者确认，非独立核实）。MIT 仅覆盖作者有权许可的部分；角色题材与参考图的第三方权利未逐一核实，不构成法律结论；权利人可按 takedown 流程提出，核实后替换或移除。详见 [PROVENANCE.md](PROVENANCE.md)。
+**角色题材与来源**：角色为社区共同创作的“大肥鱼 / 鲸鱼娘”同人形象，没有唯一标准人设；制作时参考过社区公开资料（社区资产库与 aigengtu.com 的大肥鱼三视图；该资料页把部分社区形象标注为 CC BY-NC-SA 4.0，并注明按非商业同人处理、不构成商业授权）。**本插件未直接使用上述站点的图片文件**；`assets/` 的原始层来自作者本人 `DeepSeek-Whale-Live2D` v6 交付包（19 个分层 PNG 与交付一致），补画与新增为作者本人所为；由 AI 图像工具生成后人工拆分补画（作者确认，非独立核实）。MIT 仅覆盖作者有权许可的部分；角色题材与参考图的第三方权利未逐一核实，不构成法律结论；权利人可按 takedown 流程提出，核实后替换或移除。详见 [PROVENANCE.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/PROVENANCE.md)。
