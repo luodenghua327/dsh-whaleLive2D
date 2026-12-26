@@ -410,6 +410,8 @@ npm test
 
 正面待机测试还检查补画尺寸和顺序、脚底锚点、局部弯曲、手腕跟随、眨眼过渡、循环边界、极限姿态下的网格方向及单图动作和木偶模式的切换。
 
+说明：下文与其它小节提到的 `work\w8-live2d\...` 端到端脚本（CDP / Electron 像素级）位于 lfai 工作目录，不随本仓库发布；本仓库自带 `test/` 单测（`npm test`、71 项）与 `demo/` 页面，`node --test test/*.test.mjs` 可直接复跑。
+
 ## 安全说明
 
 - **默认关闭控制桥**：`bridgePort` 未设 / `null` / `false` 时不监听任何端口；开启后只监听 `127.0.0.1`（`bridgeHost` 应保持回环地址，非回环 Host 请求会被 403 拒绝）。
@@ -420,9 +422,11 @@ npm test
 
 ## 验证记录
 
+- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 实测提交 `0f40532`）。
 - **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-test add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == lfai-whale-live2d` 层与 `config: {}`；在 profile 的 `cordis.patch.yml` 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == lfai-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
+- **GitHub 直装实测**（2026-12-26，commit `0f40532`，隔离 `DSH_HOME` + 新 profile `whale-gh2`）：`dsh plugin --profile whale-gh2 add github:luodenghua327/dsh-whaleLive2D` 成功（pnpm 11.28.5，6.9s）；装入 186 个文件（含 `desktop/` 源码与 `demo/screenshots/`，不含 `desktop/node_modules`）；`--dump-config` 显示 `# == lfai-whale-live2d, patched by ...`；启动 web profile（63994）后桥（63995）`GET /api/state` 返回 `toolRegistered: true`、`GET /` 演示页 200、跨站 `Origin` 请求 403。
 - **自动化**：`node --test test/*.test.mjs` 共 71 项全部通过（含控制桥安全栅栏 F1–F9、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；`demo/待机与补画.html` 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
-- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `lfai-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 直接调用）；GitHub 直装 `github:` 与 awesome-dsh-plugin 收录（推仓后补测）；Electron 悬浮窗在干净机器上的首次安装（本机 `desktop/node_modules` 已预装）。
+- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；真实模型对话中由 AI 自动调用 `lfai-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin 收录 PR（仓库已推送、topic `dsh-plugin` 已加，待仓库满 1 天后提交）；Electron 悬浮窗在干净机器上的首次安装（本机 `desktop/node_modules` 已预装）。
 
 ## 致谢与出处
 
