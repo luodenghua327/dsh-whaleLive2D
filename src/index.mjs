@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, normalize, extname } from 'node:path';
+import { dirname, join, normalize, extname, sep } from 'node:path';
 import { WhaleController, METHODS, PARAM_SPEC, TRANSFORM_SPEC } from './controller.mjs';
 import { feature, FEATURE_SPECS, validateSpecs } from './feature.mjs';
 
@@ -93,6 +93,8 @@ export function startBridge(api, { port = 0, host = '127.0.0.1' } = {}) {
   const sameOrigin = (origin, header) => {
     try { const o = new URL(origin); return (o.protocol === 'http:' || o.protocol === 'https:') && o.host === header; } catch { return false; }
   };
+  // 远端必须是回环地址：即使 bridgeHost 被改成非回环，局域网客户端伪造 `Host: 127.0.0.1` 也无法访问。
+  const isLoopbackAddress = (addr) => typeof addr === 'string' && (addr === '::1' || addr === '127.0.0.1' || addr.startsWith('127.') || addr.startsWith('::ffff:127.'));
   const deny = (res, code) => {
     res.writeHead(403, { 'content-type': MIME['.json'], 'cache-control': 'no-store' });
     res.end(JSON.stringify({ ok: false, error: { code } }));
@@ -109,6 +111,7 @@ export function startBridge(api, { port = 0, host = '127.0.0.1' } = {}) {
     //    POST /api/invoke 拒绝 null（防沙箱 iframe、本机任意网页调用控制接口）；
     // 4) 不带 Origin 的请求（MCP、curl、Node 测试）照常——它们不是浏览器跨站场景。
     if (!isLoopbackHost(hostHeader)) return deny(res, 'forbidden_host');
+    if (!isLoopbackAddress(req.socket?.remoteAddress)) return deny(res, 'forbidden_remote');
     const same = origin !== undefined && sameOrigin(origin, hostHeader);
     if (origin !== undefined && origin !== 'null' && !same) return deny(res, 'forbidden_origin');
     if (origin === 'null' && isPost) return deny(res, 'forbidden_origin');
@@ -130,7 +133,17 @@ export function startBridge(api, { port = 0, host = '127.0.0.1' } = {}) {
     }
     if (url.pathname === '/api/invoke' && req.method === 'POST') {
       let body = '';
-      for await (const chunk of req) body += chunk;
+      let tooLarge = false;
+      for await (const chunk of req) {
+        if (tooLarge) continue;
+        body += chunk;
+        if (body.length > 64 * 1024) { tooLarge = true; body = ''; }
+      }
+      if (tooLarge) {
+        res.writeHead(413, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify({ ok: false, error: { code: 'payload_too_large' } }));
+        return;
+      }
       try {
         const { method, args } = JSON.parse(body || '{}');
         const result = api.invoke(method, args);
@@ -146,7 +159,7 @@ export function startBridge(api, { port = 0, host = '127.0.0.1' } = {}) {
     let p = decodeURIComponent(url.pathname);
     if (p === '/' || p === '/demo' || p === '/demo/') p = '/demo/index.html';
     const file = normalize(join(PLUGIN_ROOT, p));
-    if (!file.startsWith(PLUGIN_ROOT)) { res.writeHead(403); res.end(); return; }
+    if (file !== PLUGIN_ROOT && !file.startsWith(PLUGIN_ROOT + sep)) { res.writeHead(403); res.end(); return; }
     try {
       const data = readFileSync(file);
       res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });

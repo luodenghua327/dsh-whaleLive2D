@@ -106,3 +106,12 @@ test('F9 OPTIONS 预检：同源 204，跨站 403，非回环 Host 403', () => w
   const badHost = await raw(port, { method: 'OPTIONS', headers: { host: `evil.example:${port}` } });
   assert.equal(badHost.status, 403);
 }));
+
+test('F10 POST /api/invoke 请求体超过 64 KiB 返回 413 payload_too_large 且不执行', () => withBridge(async (port) => {
+  const before = calls.length;
+  const huge = JSON.stringify({ method: 'set_expression', args: { name: 'happy', pad: 'x'.repeat(70 * 1024) } });
+  const r = await raw(port, { method: 'POST', path: '/api/invoke', headers: { 'content-type': 'application/json' }, body: huge });
+  assert.equal(r.status, 413);
+  assert.equal(JSON.parse(r.body).error.code, 'payload_too_large');
+  assert.equal(calls.length, before);
+}));

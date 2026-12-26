@@ -14,7 +14,7 @@
   - 重置角色
   - 退出
 - **不占任务栏**；单实例运行，重复启动会唤回已有窗口。
-- 窗口位置、置顶状态、大小保存在用户数据目录 `desktop-state.json`（`%APPDATA%\lfai-whale-live2d-desktop\`）。
+- 窗口位置、置顶状态、大小保存在用户数据目录 `desktop-state.json`（`%APPDATA%\lfai-whale-live2d-desktop`）。
 - **MCP / 控制桥联动**：默认连接本机控制桥 `http://127.0.0.1:8765`（`--bridge <url>` 覆盖，`--no-bridge` 关闭）。启动 `node scripts/serve-demo.mjs 8765` 与 `node mcp/server.mjs --bridge http://127.0.0.1:8765` 后，聊天 AI 可调用 `whale_set_transform` / `whale_nudge_transform` / `whale_reset_transform` 对整个画面做实时位移与旋转：桌面以**头部锚点**为旋转中心，旋转时透明窗口自动扩大到刚好容纳旋转后的整张画布（例如 360×640 旋转 90° 为 640×360、135° 约 708×708），画布保持基础尺寸只做 CSS 旋转，所以身体不再被小悬浮窗边缘裁切、只有屏幕边界会裁切；x/y 百分比位移改为移动整个窗口；头部外接框始终夹在屏幕工作区内。也可调用 `whale_play_motion` / `whale_play_sequence` 播放预制动画；SSE 状态同步到悬浮窗。测试可用环境变量 `WHALE_DESKTOP_USER_DATA` 指定独立 userData 目录，避免与常驻实例冲突。
 
 ## 启动
@@ -59,4 +59,4 @@ node work\w8-live2d\electron-mcp-e2e.mjs
 node work\w8-live2d\electron-rotation-frames.mjs after 360
 ```
 
-逐帧测试需要 Windows 可见桌面和装有 NumPy、Pillow 的 Python。可用 `WHALE_TEST_PYTHON` 指定解释器。测试会短暂显示纯色底板，仅在底板内采集桌面像素。不要让其他窗口遮挡这块区域。结果保存在 `work\w8-live2d\rotation-check\after\`。可将 360 改为 280 或 450，并使用不同的结果目录名。
+逐帧测试需要 Windows 可见桌面和装有 NumPy、Pillow 的 Python。可用 `WHALE_TEST_PYTHON` 指定解释器。测试会短暂显示纯色底板，仅在底板内采集桌面像素。不要让其他窗口遮挡这块区域。结果保存在 `work\w8-live2d\rotation-check\after`。可将 360 改为 280 或 450，并使用不同的结果目录名。

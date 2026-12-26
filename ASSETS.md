@@ -1,7 +1,7 @@
 # 素材来源清单
 
 标记说明：
-- **原有**：直接来自 \`D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers\`，字节未改。
+- **原有**：来自素材提供方交付的 `DeepSeek-Whale-Live2D` v6 交付包 `交付_v6/layers/`（本机交付路径 `D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers`，非公开路径），字节未改。
 - **补全**：在原有图层上拆分或修补得到，用于补齐原素材缺失的部分。
 - **新增**：本次新制作，原素材中不存在。
 
@@ -9,7 +9,7 @@
 
 点击时在角色绘制坐标中做一次全身缩放，所有素材与 0.1.5 一致。
 
-**出处**：头部“下压挤压 + 回弹”的动作与手感参考自 `dsh-whale-widget` v0.4.2（作者 MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License；本机参考路径 `C:\Users\33705\.dsh\profiles\desktop\node_modules\dsh-whale-widget`）。沿用的参数：下压到高度 88% / 宽度 105%、以脚底（底部）为支点、0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 的带超调回弹曲线。本插件按自己的时钟与 Canvas 2D 变换独立实现（点按触发：按下即完整播放下压 + 回弹），**未引入参考项目的图片、声音或程序文件**；参考项目的交互是“按住保持压扁、松开回弹”，与本插件的点按行为不同。参考项目的代码按 MIT 许可，其美术/音效素材不在 MIT 覆盖范围（见其 `PROVENANCE.md`），本插件未使用这些素材。详见 [README「致谢与出处」](README.md#致谢与出处) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
+**出处**：头部“下压挤压 + 回弹”的动作与手感参考自 `dsh-whale-widget` v0.4.2（作者 MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License；本机参考路径 `%USERPROFILE%\.dsh\profiles\desktop\node_modules\dsh-whale-widget`）。沿用的参数：下压到高度 88% / 宽度 105%、以脚底（底部）为支点、0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 的带超调回弹曲线。本插件按自己的时钟与 Canvas 2D 变换独立实现（点按触发：按下即完整播放下压 + 回弹），**未引入参考项目的图片、声音或程序文件**；参考项目的交互是“按住保持压扁、松开回弹”，与本插件的点按行为不同。参考项目的代码按 MIT 许可，其美术/音效素材不在 MIT 覆盖范围（见其 `PROVENANCE.md`），本插件未使用这些素材。详见 [README「致谢与出处」](README.md#致谢与出处) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。
 
 ## 0.1.5 正面补画
 
@@ -109,6 +109,6 @@ preview_expr.py 用 Pillow 按 runtime/model.json 生成 12 个静态表情的�
 ## 许可、出处与权利主张
 
 - 本插件代码与美术素材按 **MIT License** 发布，见 [LICENSE](LICENSE)；素材与授权说明见 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)。角色为非官方社区同人形象，与 DeepSeek 官方无关，未获得官方授权或背书。
-- `原有` 素材直接取自 `D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers\`（字节未改），由素材提供方/贡献者提供；据其自述，角色美术素材由贡献者使用 AI 图像生成工具生成，并在此基础上完成补全、拆分与新增（仅按自述记录，不构成法律结论）。本清单保留上述来源路径与标记以便追溯。
+- `原有` 素材直接取自 `D:\newgame\artwork\DeepSeek-Whale-Live2D\交付_v6\layers`（字节未改），由素材提供方/贡献者提供；据其自述，角色美术素材由贡献者使用 AI 图像生成工具生成，并在此基础上完成补全、拆分与新增（仅按自述记录，不构成法律结论）。本清单保留上述来源路径与标记以便追溯。
 - 0.1.6 头部按压的出处：动作与手感参考 `dsh-whale-widget` v0.4.2（MeteorNOX，<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>，MIT License），沿用下压比例（0.88 高 / 1.05 宽）、底部支点与 0.22 秒 `cubic-bezier(.34, 1.56, .64, 1)` 回弹手感；未引入参考项目的图片、声音或程序文件。参考项目交互为“按住保持压扁、松开回弹”，与本插件的点按触发不同。详见 README「致谢与出处」。
 - 如认为本插件中的素材侵犯了你的权利，请在发布仓库开 issue（或通过发布页提供的联系方式）说明**文件名**与**依据**；核实后会立即替换或移除，不附加其它条件。也欢迎提供可自由再分发的替代素材。
