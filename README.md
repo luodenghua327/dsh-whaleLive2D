@@ -216,12 +216,14 @@ dsh --profile <profile> --dump-config     # 应看到 "# == lfai-whale-live2d" �
 
 **方式 C（本地目录 / 离线）**：`dsh plugin --profile <profile> add <本目录绝对路径>`（以 link 方式装本目录），或按“其他宿主”一节把目录放进宿主插件目录。
 
+**说明（GitHub 安装内容）**：用 `github:` 安装时，PNPM 按 `package.json` 的 `files` 白名单打包：含 `src/`、`runtime/`、`assets/`、`mcp/`、`scripts/`、`tools/`、`locale/`、`docs/`、`test/`、`demo/`（含截图与两个离线单文件页）与 `desktop/` 源码；**不含** `desktop/node_modules`（Electron 由 `start.cmd` 首次安装）与 `.git`。完整仓库（`git clone`）另带 `.gitignore` 与提交历史。
+
 **启用后得到什么**
 - AI 工具 `lfai-whale-live2d__invoke`：`{method, args}`，可切表情、视角（大角度/转身）、嘴型、视线、动作、整体位移/旋转、播放姿态序列（方法表见 [AI 控制 API](#ai-控制-api)）。
 - 服务 `ctx.whaleLive2d`（cordis `provide`；`getState()` 里的 `toolRegistered` 可自查工具是否登记成功）。
 - **不注入 DSH 网页界面**：聊天页里不会出现鲸鱼娘。角色显示走任一方式：
   1. 离线演示页：`npm run demo` → 打开 `http://127.0.0.1:8765/`（零依赖，Node ≥18）；或直接双击 `demo/待机与补画.html`、`demo/姿态动画室.html`（两个离线单文件随仓库提供）。
-  2. Windows 桌面透明置顶悬浮窗：`desktop/start.cmd`（或 `npm --prefix desktop start`；可选组件，首次需联网安装 Electron，约 370 MB，仅 Windows）。默认连 `http://127.0.0.1:8765` 的本机控制桥，可用 `--bridge <url>` / `--no-bridge` 调整；需先开桥（见下一条）才有 AI 同步。
+  2. Windows 桌面透明置顶悬浮窗：`desktop/start.cmd`（或 `npm --prefix desktop start`；可选组件，仅 Windows）。`desktop/` 源码随仓库与 `github:` 安装提供；`desktop/node_modules` 不入包，首次运行 `start.cmd` 会联网安装 Electron（约 370 MB，之后离线可用）。默认连 `http://127.0.0.1:8765` 的本机控制桥，可用 `--bridge <url>` / `--no-bridge` 调整；需先开桥（见下一条）才有 AI 同步。
   3. 打开本机控制桥（默认关闭；`GET /api/state`、`GET /api/events`、`POST /api/invoke`、`/demo/`）：在你 profile 的 `cordis.patch.yml` 里按 id 覆盖本插件行的 `config`（**不要改本仓库的 `cordis.patch.yml`**）：
      ```yaml
      - id: lfai-whale-live2d
