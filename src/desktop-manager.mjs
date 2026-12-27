@@ -241,22 +241,33 @@ export function createDesktopManager(options = {}) {
       delete spawnEnv.ELECTRON_RUN_AS_NODE;
       let proc;
       try {
-        proc = spawnFn(exe, args, { cwd: dDir, env: spawnEnv, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: false });
+        proc = spawnFn(exe, args, { cwd: dDir, env: spawnEnv, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: false });
       } catch (e) {
         lastError = `无法启动桌面悬浮窗：${errMsg(e)}`;
         lastErrorCode = 'spawn_failed';
         return status();
       }
       child = proc;
+      // 只向亲自拉起且已明确开启气泡的子进程发送。接管的旧进程没有这条通道。
+      const deliver = packet => {
+        if (child !== proc || !proc.connected) return;
+        try { proc.send({ type: 'whale:bubble', ...packet }, () => {}); } catch { /* 正在退出 */ }
+      };
+      proc.on?.('message', msg => {
+        if (child === proc && msg?.type === 'whale:bubble-enabled') {
+          options.onBubbleChannel?.(msg.enabled === true ? deliver : undefined);
+        }
+      });
+      proc.on?.('disconnect', () => { if (child === proc) options.onBubbleChannel?.(); });
       let errTail = '';
       try { proc.stderr && proc.stderr.on && proc.stderr.on('data', (d) => { errTail = (errTail + String(d)).slice(-1200); }); } catch { /* ignore */ }
       proc.on && proc.on('error', (e) => {
-        if (child === proc) child = null;
+        if (child === proc) { options.onBubbleChannel?.(); child = null; }
         lastError = `桌面悬浮窗启动失败：${errMsg(e)}`;
         lastErrorCode = 'spawn_failed';
       });
       proc.on && proc.on('exit', (code) => {
-        if (child === proc) child = null;
+        if (child === proc) { options.onBubbleChannel?.(); child = null; }
         if (!stopping && code !== 0 && code !== null && code !== undefined && !lastError) {
           lastError = `桌面悬浮窗已退出（code ${code}）${errTail.trim() ? '：' + errTail.trim().slice(-200) : ''}`;
           lastErrorCode = 'desktop_exited';
@@ -292,6 +303,7 @@ export function createDesktopManager(options = {}) {
   }
 
   async function stop() {
+    options.onBubbleChannel?.();
     lastError = '';
     lastErrorCode = '';
     stopping = true;
@@ -317,6 +329,7 @@ export function createDesktopManager(options = {}) {
 
   /** 插件停用/宿主退出时的同步清理：只结束本插件拉起/接管的桌宠（外部手动启动的不动）。 */
   function dispose() {
+    options.onBubbleChannel?.();
     try {
       const s = scan();
       if (s.running && s.managed && s.pid) killFn(s.pid, { sync: true });

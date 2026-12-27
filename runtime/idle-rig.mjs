@@ -10,9 +10,9 @@ function canvas2d(w,h) {
 }
 
 export function gridFor({ id, at:[x,y], size:[w,h] }) {
-  const rigid = ['Legs','Shoes','Face','Features','Accents','Hair_Back'].includes(id);
+  const rigid = ['Shoes','Face','Features','Accents','Hair_Back'].includes(id);
   const step = /Hand|Lock|Ribbon|Sleeve|Ahoge|Bow/.test(id) ? 17 : 29;
-  const nx = rigid ? 1 : Math.ceil(w/step), ny = rigid ? 1 : Math.ceil(h/step);
+  const nx = rigid || id==='Legs' ? 1 : Math.ceil(w/step), ny = rigid ? 1 : Math.ceil(h/step);
   const vertices = new Float32Array(4*(nx+1)*(ny+1));
   const indices = new Uint16Array(6*nx*ny);
   let i=0,j=0;
@@ -89,7 +89,7 @@ class MeshSurface {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-      return {vao,buffer,index,vertices,out:vertices.slice(),count:indices.length,texture,layer,version:-1};
+      return {vao,buffer,index,vertices,indices,out:vertices.slice(),count:indices.length,texture,layer,version:-1};
     });
   }
 
@@ -142,14 +142,32 @@ class MeshSurface {
   }
 }
 
+// 用渲染时同一份三角形和重心坐标反查贴图，再由同一个点跟随每帧的变形。
+export function meshHit({out,indices,vertices}, x, y) {
+  for(let i=0;i<indices.length;i+=3) {
+    const a=4*indices[i], b=4*indices[i+1], c=4*indices[i+2];
+    const ux=out[b]-out[a], uy=out[b+1]-out[a+1];
+    const vx=out[c]-out[a], vy=out[c+1]-out[a+1];
+    const dx=x-out[a], dy=y-out[a+1], det=ux*vy-uy*vx;
+    if (!det) continue;
+    const u=(dx*vy-dy*vx)/det, v=(ux*dy-uy*dx)/det;
+    if(u<0 || v<0 || u+v>1) continue;
+    const position=points=>[0,1].map(k=>points[a+k]*(1-u-v)+points[b+k]*u+points[c+k]*v);
+    return { source:position(vertices), position };
+  }
+  return null;
+}
+
 function drawFlat(ctx,layer,pose) {
   const {id, at:[x,y], size:[w,h]}=layer;
-  const sample=(u,v)=>pose.point(id,x+u*w,y+v*h);
+  // 一张贴图只能套一次仿射变换，降级时腿和鞋都用脚踝的刚性变换，避免鞋口错开。
+  const sample=(u,v)=>pose.point(id,x+u*w,y+v*h,true);
   const [ax,ay]=sample(.5,0), [bx,by]=sample(.5,1);
   const [lx,ly]=sample(0,.5), [rx,ry]=sample(1,.5);
   const [cx,cy]=sample(.5,.5);
+  const m=layer.affine=[(rx-lx)/w,(ry-ly)/w,(bx-ax)/h,(by-ay)/h,cx,cy];
   ctx.save();
-  ctx.transform((rx-lx)/w,(ry-ly)/w,(bx-ax)/h,(by-ay)/h,cx,cy);
+  ctx.transform(...m);
   ctx.drawImage(layer.image,-w/2,-h/2);
   ctx.restore();
 }
@@ -207,11 +225,15 @@ export class IdleRig {
       plane.version++;
     }
     const pose=makePose(t,state,motion);
+    this.drawnMeshes=null;
     this.head=pose.head;
     if (this.mode!=='canvas') {
       if (this.surface===undefined) this.#init();
       try {
-        if (this.surface?.draw(ctx,pose,this.hidden)) return 'mesh';
+        if (this.surface?.draw(ctx,pose,this.hidden)) {
+          this.drawnMeshes=this.surface.meshes;
+          return 'mesh';
+        }
       } catch (err) {
         this.surface?.dispose();
         this.surface=null;
@@ -220,6 +242,46 @@ export class IdleRig {
     }
     for(const l of this.layers) if(!this.hidden.has(l.id)) drawFlat(ctx,l,pose);
     return 'canvas';
+  }
+
+  pickGrip(x,y) {
+    const probe=this.probe ??= canvas2d(1,1).getContext('2d',{willReadFrequently:true});
+    // 按绘制顺序逆序遍历，只响应最上方实际可见的部位。遮住尾巴的长发和裙摆优先。
+    for(let i=this.layers.length-1;i>=0;i--) {
+      const {id,at:[left,top],size:[w,h],image,affine}=this.layers[i];
+      if(this.hidden.has(id)) continue;
+      let source, position;
+      if(this.drawnMeshes) {
+        const hit=meshHit(this.drawnMeshes[i],x,y);
+        if(!hit) continue;
+        ({source,position}=hit);
+      } else {
+        if(!affine) continue;
+        const [a,b,c,d,e,f]=affine;
+        const det=a*d-b*c;
+        if(!det) continue;
+        source=[left+w/2+((x-e)*d-(y-f)*c)/det,top+h/2+((y-f)*a-(x-e)*b)/det];
+      }
+      const u=Math.floor(source[0]-left), v=Math.floor(source[1]-top);
+      if(u<0 || v<0 || u>=w || v>=h) continue;
+      probe.clearRect(0,0,1,1);
+      probe.drawImage(image,u,v,1,1,0,0,1,1);
+      if(probe.getImageData(0,0,1,1).data[3]<32) continue;
+      if(id!=='Ahoge' && id!=='Tail') return null;
+      return {id,x,y,source,position,index:i};
+    }
+    return null;
+  }
+
+  gripPoint(hit) {
+    const layer=this.layers[hit.index];
+    if(this.drawnMeshes && hit.position) return hit.position(this.drawnMeshes[hit.index].out);
+    if(!this.drawnMeshes && layer.affine) {
+      const [a,b,c,d,e,f]=layer.affine;
+      const x=hit.source[0]-layer.at[0]-layer.size[0]/2, y=hit.source[1]-layer.at[1]-layer.size[1]/2;
+      return [a*x+c*y+e,b*x+d*y+f];
+    }
+    return [hit.x,hit.y];
   }
 
   dispose() {

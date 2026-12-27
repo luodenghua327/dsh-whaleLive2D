@@ -2,6 +2,8 @@
 // 支持外部整体变换（getTransform 返回 {x,y,rotation}，x/y 为像素附加位移，rotation 为顺时针角度）：
 // 整体位移/旋转后仍按旋转后的头部外接框 AABB 夹取——头部完整留在容器内，身体/裙子/尾巴可被裁切。
 import { transformBounds as rotatedTransformBounds, rotatedHeadAabb } from '../src/transform-bounds.mjs';
+import { presetPadding } from '../src/pose-sequence.mjs';
+import { FOOT_CENTER, fitLandingSwing, landingOffset } from '../runtime/grip.mjs';
 //
 // 口径（2026-12-25 用户补充 + 复核修订）：本轮只做「网页容器 / 浏览器页面内角色可自由移动」，
 // 不实现桌面悬浮窗；拖动以「头部外接框」为约束边界——头部四边全程留在容器（#stage）内可见，
@@ -19,6 +21,26 @@ export const MODEL_SIZE = Object.freeze({ width: 1152, height: 2048 });
 export const WHOLE_BOX = Object.freeze({ left: 0, top: 0, right: 1, bottom: 1 });
 /** 头部外接框相对模型四周额外预留的余量（模型像素），覆盖呼吸 / 摆动 / 轻转头的位移。 */
 export const HEAD_PAD = 24;
+// 六个预设播放时，取整段头部活动范围，避免在屏幕边缘逐帧挪窗。
+// 模型坐标，按各姿态上半身的透明轮廓、位移和角度测量，包含点按回弹并向外留余量。
+const PRESET_HEAD_BOUNDS = {
+  pirouette: [24, 280, 1136, 1248],
+  hop: [-192, 64, 1344, 1264],
+  hello: [-120, -72, 1376, 1184],
+  flash: [-40, 248, 1200, 1392],
+  tumble: [-200, 264, 1360, 1344],
+  drift: [-192, 272, 1344, 1392],
+};
+export function presetHeadBox(id) {
+  if (!Object.hasOwn(PRESET_HEAD_BOUNDS, id)) return WHOLE_BOX;
+  const [left, top, right, bottom] = PRESET_HEAD_BOUNDS[id];
+  const { width, height } = MODEL_SIZE;
+  const { x, y } = presetPadding(width, height);
+  return {
+    left: (left + x) / (width + 2 * x), right: (right + x) / (width + 2 * x),
+    top: (top + y) / (height + 2 * y), bottom: (bottom + y) / (height + 2 * y),
+  };
+}
 // 正面分层木偶头部外接框（模型坐标）：呆毛 / 后发 / 脸 / 刘海 / 鲸鱼耳鳍的透明通道并集
 // 为 (139,400)-(966,1057)，四周各留 HEAD_PAD 余量后归一化到 0..1（相对画布内容区）。
 export const FRONT_HEAD_BOX = Object.freeze({
@@ -143,14 +165,14 @@ function rectOf(el) {
  * @param {object} [opts.win=globalThis] 监听 resize 的窗口对象（无 addEventListener 时跳过）
  * @param {(state:object)=>void} [opts.onMove]
  * @param {(state:object)=>void} [opts.onEnd]
- * @param {()=>{x?:number,y?:number,rotation?:number}} [opts.getTransform] 外部整体变换（像素附加位移 + 顺时针角度）
+ * @param {(grip?:object)=>{x?:number,y?:number,rotation?:number}} [opts.getTransform] 外部整体变换，允许试算回摆姿态
  */
 export function createPageDrag({ element, container, headBox = WHOLE_BOX, getHeadBox, getTransform, threshold = 4, win = globalThis, onMove, onEnd } = {}) {
   if (!element || !container) throw new Error('createPageDrag: element 与 container 必填');
   const state = { x: 0, y: 0, dragging: false, moved: false, pointerId: null, clamped: false };
 
-  function externalNow() {
-    const t = typeof getTransform === 'function' ? getTransform() : null;
+  function externalNow(grip) {
+    const t = typeof getTransform === 'function' ? getTransform(grip) : null;
     return { x: Number(t?.x) || 0, y: Number(t?.y) || 0, rotation: Number(t?.rotation) || 0 };
   }
 
@@ -215,8 +237,8 @@ export function createPageDrag({ element, container, headBox = WHOLE_BOX, getHea
     return shiftRect(aabb, tx, ty);
   }
 
-  function boundsNow() {
-    const ext = externalNow();
+  function boundsNow(grip) {
+    const ext = externalNow(grip);
     if (hasLayoutMetrics()) {
       const b = rotatedTransformBounds(rectOf(container), layoutRectNow(ext), boxNow(), intrinsicNow(), ext.rotation);
       // 结果约束的是总平移（state + ext），换算回拖动位移 state 的允许范围。
@@ -231,13 +253,34 @@ export function createPageDrag({ element, container, headBox = WHOLE_BOX, getHea
     return { x: state.x, y: state.y, dragging: state.dragging, moved: state.moved, clamped: state.clamped };
   }
 
-  /** 容器尺寸变化 / 视角或布局变化后，把当前位置按当前头部外接框重新夹进边界。 */
-  function reclamp() {
-    const res = clampPosition({ x: state.x, y: state.y }, boundsNow());
+  function setPosition({ x, y }) {
+    const res = clampPosition({ x, y }, boundsNow());
     state.clamped = res.clamped;
     // 始终重写一次样式：初始/外部旋转或平移刚接入、或位置被夹取时，都要把当前总变换同步到元素。
     apply(res.x, res.y);
     return snapshot();
+  }
+
+  /** 容器尺寸变化 / 视角或布局变化后，把当前位置按当前头部外接框重新夹进边界。 */
+  function reclamp() {
+    return setPosition(state);
+  }
+
+  // 网页、离线预览共用。释放时计算鞋底余量，回摆结束只把落点加进拖动坐标一次。
+  function bindGrip(puppet, floor = () => rectOf(container).bottom) {
+    const modelRect = () => contentRect(layoutRectNow(),MODEL_SIZE);
+    puppet.gripFloor = () => {
+      const r = modelRect();
+      const y = puppet.controller.state.transform?.y || 0;
+      return floor()-r.top-state.y-r.height*(FOOT_CENTER[1]/MODEL_SIZE.height+y/100)-8;
+    };
+    puppet.onGripFrame = (frame,landing) => {
+      fitLandingSwing(frame, candidate => !clampPosition(state,boundsNow(candidate)).clamped);
+      if (!landing) return reclamp();
+      const rotation = puppet.controller.state.transform?.rotation || 0;
+      const {x,y} = landingOffset(landing,modelRect().width,rotation);
+      return setPosition({x:state.x+x,y:state.y+y});
+    };
   }
 
   let start = null;
@@ -257,7 +300,7 @@ export function createPageDrag({ element, container, headBox = WHOLE_BOX, getHea
     if (start.pointerId !== null && ev.pointerId !== undefined && ev.pointerId !== start.pointerId) return;
     const dx = ev.clientX - start.clientX;
     const dy = ev.clientY - start.clientY;
-    if (!state.moved && Math.hypot(dx, dy) < threshold) return;
+    if (!state.moved && Math.hypot(dx, dy) <= threshold) return;
     state.moved = true;
     const res = constrainMove(rectOf(container), headRectNow(), state, { x: start.x + dx, y: start.y + dy });
     state.clamped = res.clamped;
@@ -288,19 +331,25 @@ export function createPageDrag({ element, container, headBox = WHOLE_BOX, getHea
   element.addEventListener('pointermove', onPointerMove);
   element.addEventListener('pointerup', finish);
   element.addEventListener('pointercancel', finish);
+  element.addEventListener('lostpointercapture', finish);
+  win?.addEventListener?.('blur', finish);
   if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', reclamp);
 
   return {
     state: snapshot,
     headRect: headRectNow,
     bounds: boundsNow,
+    bindGrip,
     reset,
+    setPosition,
     reclamp,
     dispose() {
       element.removeEventListener('pointerdown', onPointerDown);
       element.removeEventListener('pointermove', onPointerMove);
       element.removeEventListener('pointerup', finish);
       element.removeEventListener('pointercancel', finish);
+      element.removeEventListener('lostpointercapture', finish);
+      win?.removeEventListener?.('blur', finish);
       if (win && typeof win.removeEventListener === 'function') win.removeEventListener('resize', reclamp);
     },
   };

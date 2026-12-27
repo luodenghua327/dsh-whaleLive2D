@@ -413,6 +413,11 @@ class PosePlayer {
   }
 }
 
+// 预设的透明留白只供横移、翻转和靠近镜头使用，不参与待机倍率和位移的计算。
+function presetPadding(width, height) {
+  return { x: width / 3, y: height / 16 };
+}
+
 // Anchor is on the visible body rather than the entire PNG (including its tail).
 function posePlacement(view, pose, width, height) {
   const [ax, ay] = view.anchor ?? [576, 1066];
@@ -422,7 +427,10 @@ function posePlacement(view, pose, width, height) {
 }
 
 function drawPose(ctx, image, view, pose, width, height) {
-  const p = posePlacement(view, pose, width, height);
+  drawPlacedPose(ctx, image, pose, posePlacement(view, pose, width, height));
+}
+
+function drawPlacedPose(ctx, image, pose, p) {
   ctx.save();
   ctx.translate(p.x, p.y);
   if (p.angle) ctx.rotate(p.angle);
@@ -574,6 +582,30 @@ const PARAM_SPEC = {
 
 // 原素材已有的表情：默认（ω 嘴）、闭眼、说话（张嘴）
 const ORIGINAL_EXPRESSIONS = new Set(['neutral', 'blink', 'talk_open']);
+
+// 动画室在横屏舞台上编排，预设的起始倍率各不相同。只在木偶播放内置预设时
+// 换算一次。控制桥转发的是完整片段，接收端保留坐标系，不再按首帧重复换算。
+function playbackClip(input, model) {
+  const clip = normalizeSequence(input, model);
+  const idlePreset = typeof input === 'string' ? input : input.preset;
+  if (idlePreset === undefined) {
+    return typeof input.idlePreset === 'string' && Object.hasOwn(model.sequences ?? {}, input.idlePreset)
+      ? Object.freeze({ ...clip, idlePreset: input.idlePreset }) : clip;
+  }
+  const rest = clip.frames[0];
+  const frames = clip.frames.map((key, i) => {
+    const boundary = i === 0 || i === clip.frames.length - 1;
+    return Object.freeze({
+      ...key,
+      x: boundary ? 0 : key.x,
+      y: boundary ? 0 : key.y - rest.y,
+      scale: key.scale / rest.scale,
+      // 回到正立时保留整圈数，空翻的末帧仍为 360°。
+      rotation: boundary ? Math.round(key.rotation / 360) * 360 || 0 : key.rotation,
+    });
+  });
+  return Object.freeze({ ...clip, idlePreset, frames: Object.freeze(frames) });
+}
 
 class WhaleController {
   constructor(model, options = {}) {
@@ -790,7 +822,7 @@ class WhaleController {
   }
 
   playSequence(input) {
-    const clip = normalizeSequence(input, this.model);
+    const clip = playbackClip(input, this.model);
     this.state.motion = null;
     this.sequence = new PosePlayer(clip, () => this.now() * 1000);
     this.sequence.play();
@@ -902,6 +934,12 @@ function makePose(t, state, motion = {}) {
   const p = state.params;
   const gain = state.idle ? p.breath : 0;
   const hair = p.hairSway ?? 1;
+  // 鼠标牵引和待机呼吸的时钟独立。只让松散的发束跟随，发根始终贴住头部。
+  const mid = motion.grip?.hairMid ?? 0, tip = motion.grip?.hairTip ?? 0;
+  const torso = motion.grip?.torso ?? 0;
+  const skirt = motion.grip?.skirt ?? 0, hem = motion.grip?.hem ?? 0;
+  const feet = motion.grip?.feet ?? 0;
+  const sway = Math.min(1.16,hair);
   const hands = p.handSway ?? 1;
   const tailGain = p.tailSway ?? 1;
   const time = (t % IDLE_PERIOD) * 2 * PI / IDLE_PERIOD;
@@ -917,7 +955,9 @@ function makePose(t, state, motion = {}) {
   const root = (x,y) => {
     const w = 1 - smooth(1170,1570,y);
     const [rx,ry] = turn(x,y,547,1530,tilt*w);
-    return [rx + shift*w, ry + bob + (y-1530)*stretch*w];
+    const u = rx + shift*w, v = ry + bob + (y-1530)*stretch*w;
+    // 肩颈为支点。上衣、手袖、裙腰及围裙共用这一变换。
+    return torso ? turn(u,v,547,1010+bob,-.046*torso) : [u,v];
   };
 
   const headAngle = p.lookX*.05 + tilt*.56 + wave(2,-.36)*.012 +
@@ -956,7 +996,7 @@ function makePose(t, state, motion = {}) {
     };
   });
 
-  function point(id,x,y) {
+  function point(id,x,y,flat=false) {
     const side = id.endsWith('_R') ? 1 : -1;
     const follow = sides[side>0 ? 1 : 0];
     // 原图的脸、两张动态表情面板和后发共用同一组头部变换。
@@ -972,13 +1012,19 @@ function makePose(t, state, motion = {}) {
         const lag = (motion.headX ?? 0)*.61 + p.lookX*3.5;
         const bend = hair*(loose + follow.bend) - lag;
         const drag = w*(.82 + .26*pull);
-        return [u + drag*bend + length*(1-length)*hair*follow.curl
-                 + headAngle*(y-1000)*w*.68,
-                v + w*(hair*(5.3*lift + follow.tip) + headAngle*(547-x)*.65 - bob*.09)];
+        const end = smooth(.28,1,length);
+        const swing = sway*(mid*(1-end) + tip*end);
+        // 以内外缘各自的弧线带出长度差。横向弯曲时稍稍收起发尾，避免拉长贴图。
+        const trail = w*swing*(86+13*pull);
+        const tx = u + drag*bend + length*(1-length)*hair*follow.curl + headAngle*(y-1000)*w*.68 + trail;
+        // 大幅甩动叠加侧身时，左发梢在最后 36 像素内逐渐收住，避免切断或挤平边缘网格。
+        return [tx < 36 ? 36*Math.exp((tx-36)/36) : tx,
+                v + w*(hair*(5.3*lift + follow.tip) + headAngle*(547-x)*.65 - bob*.09)
+                  - trail*(swing*.13+side*.075)];
       }
       case 'Lock_L': case 'Lock_R': {
         const w = smooth(side>0 ? 916 : 930,side>0 ? 1036 : 1055,y);
-        return head(x + w*hair*follow.lock, y + w*hair*2*lift);
+        return head(x + w*(hair*follow.lock + sway*mid*16), y + w*hair*2*lift);
       }
       case 'Fringe': case 'Fringe_Shadow': {
         const v = id==='Fringe_Shadow' ? y-8 : y;
@@ -986,33 +1032,65 @@ function makePose(t, state, motion = {}) {
         const part = (x-536)/251;
         // 发根不动，额发中间、左右两端的末梢形变不同。投影沿用刘海的位移。
         const swing = 3.5*wave(2,-.62) + 2.3*wave(4,-1.3+part*.9) + .85*wave(6,part);
-        return head(x+w*swing, y+w*(2.2*lift + 1.2*wave(4,part+.2)));
+        return head(x+w*(swing + mid*8), y+w*(2.2*lift + 1.2*wave(4,part+.2)));
       }
       case 'Ahoge': {
         const w = hair*smooth(525,415,y);
         const tip = smooth(507,631,x);
-        return head(x + w*(tuft*.78+tip*2.4*lift), y+w*(tip*tuft*.85-3.1*lift));
+        const grip = motion.grip?.tap?.part === id ? motion.grip.tap : motion.grip;
+        if (grip?.part === id) {
+          const weight = smooth(532,410,y);
+          // 发根与头皮固定，靠近尖端的弧段弯得更多。向上拉时舒展原有弧度。
+          const radius = Math.hypot(x-508,y-529);
+          const [u,v] = turn(x,y,508,529,grip.twist*.56*smooth(24,164,radius));
+          return head(u + w*(tuft*.78+tip*2.4*lift) + weight*grip.pull*8,
+                      v + w*(tip*tuft*.85-3.1*lift) - weight*grip.pull*38);
+        }
+        return head(x + w*(tuft*.78+tip*2.4*lift-mid*14), y+w*(tip*tuft*.85-3.1*lift-mid*tip*10));
       }
       case 'Ribbon_L': case 'Ribbon_R': {
         const w = hair*smooth(side>0 ? 688 : 729, side>0 ? 767 : 810, y);
-        return head(x+w*(side*5*ribbon+2.1*wave(4,.5)), y+w*(1.7*lift+.9*side*ribbon));
+        return head(x+w*(side*5*ribbon+2.1*wave(4,.5)+mid*7), y+w*(1.7*lift+.9*side*ribbon));
       }
       case 'Fin_L': case 'Fin_R': {
         const w = smooth(198,401,side*(x-549));
         const flick = follow.fin;
         return head(x+side*w*(flick*.33), y-w*flick);
       }
-      case 'Shoes': case 'Legs': return [x,y+bob];
+      case 'Shoes': case 'Legs': {
+        // 双鞋与脚踝刚性连接。大腿上端藏在裙内跟随腰部，脚落地后只允许上端继续动。
+        const [u,v] = feet ? turn(x,y,550,1495,-.13*feet) : [x,y];
+        const thigh = !flat && id==='Legs' ? 17*torso*(1-smooth(1500,1610,y)) : 0;
+        return [u+thigh,v+bob];
+      }
       case 'Tail': {
         const w = smooth(704,1081,x);
         const curl = smooth(1320,1080,y);
+        // 尾根接在腰侧，外端继续由原来的牵引和尾鳍动作控制。
+        if (torso) [x,y] = turn(x,y,547,1010,-.046*torso*(1-smooth(704,889,x)));
+        const grip = motion.grip?.tap?.part === id ? motion.grip.tap : motion.grip;
+        if (grip?.part === id) {
+          const [u,v] = turn(x,y,701,1300,w*(grip.twist*.25-grip.pull*.13));
+          // 尾柄带动两片尾鳍，鳍尖有更大的弯曲量。向右保留一点贴图余量。
+          return [u + w*(tailGain*(4.5*wave(3,-.84)+curl*tail*.33) + grip.pull*14 - Math.abs(grip.twist)*40*curl),
+                  v + bob + w*(tailGain*(tail+curl*6*wave(5,.3))-bob*.14 + grip.twist*curl*18)];
+        }
         return [x + w*tailGain*(4.5*wave(3,-.84)+curl*tail*.33), y+bob+w*(tailGain*(tail+curl*6*wave(5,.3))-bob*.14)];
       }
       case 'Skirt': case 'Apron': {
         const [u,v] = root(x,y);
         const w = smooth(1215,1580,y);
         const flare = (x-547)/315;
-        return [u+w*(cloth+4.3*flare*flareLift), v-1.6*breath + w*(2.5*flare*cloth/6+1.4*lift)];
+        // 从腰缝起整条裙子都随动。上段由裙身带动，朝花边逐渐混入下摆的延迟。
+        // 围裙同一位置使用相同权重，腰结不从裙面滑开。
+        // Canvas 每层只能做一次仿射变换。裙子和围裙共用腰部支点及同一摆角，
+        // 避免按两张贴图各自的尺寸拟合弯曲时，腰缝跟着两层的中心滑动。
+        const edgeWeight = flat ? .55 : .85*smooth(1280,1590,y);
+        const bend = .105*(skirt + (hem-skirt)*edgeWeight);
+        const trail = (flat ? y-1200 : Math.max(0,y-1200))*bend;
+        const rise = (x-547)*bend*.65*(flat ? 1 : smooth(1200,1360,y)) + .5*bend*trail;
+        return [u+w*(cloth+4.3*flare*flareLift)+trail,
+                v-1.6*breath + w*(2.5*flare*cloth/6+1.4*lift)-rise];
       }
       case 'Bodice': case 'Bow': {
         const [u,v] = root(x,y);
@@ -1059,9 +1137,9 @@ function canvas2d(w,h) {
 }
 
 function gridFor({ id, at:[x,y], size:[w,h] }) {
-  const rigid = ['Legs','Shoes','Face','Features','Accents','Hair_Back'].includes(id);
+  const rigid = ['Shoes','Face','Features','Accents','Hair_Back'].includes(id);
   const step = /Hand|Lock|Ribbon|Sleeve|Ahoge|Bow/.test(id) ? 17 : 29;
-  const nx = rigid ? 1 : Math.ceil(w/step), ny = rigid ? 1 : Math.ceil(h/step);
+  const nx = rigid || id==='Legs' ? 1 : Math.ceil(w/step), ny = rigid ? 1 : Math.ceil(h/step);
   const vertices = new Float32Array(4*(nx+1)*(ny+1));
   const indices = new Uint16Array(6*nx*ny);
   let i=0,j=0;
@@ -1138,7 +1216,7 @@ class MeshSurface {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-      return {vao,buffer,index,vertices,out:vertices.slice(),count:indices.length,texture,layer,version:-1};
+      return {vao,buffer,index,vertices,indices,out:vertices.slice(),count:indices.length,texture,layer,version:-1};
     });
   }
 
@@ -1191,14 +1269,32 @@ class MeshSurface {
   }
 }
 
+// 用渲染时同一份三角形和重心坐标反查贴图，再由同一个点跟随每帧的变形。
+function meshHit({out,indices,vertices}, x, y) {
+  for(let i=0;i<indices.length;i+=3) {
+    const a=4*indices[i], b=4*indices[i+1], c=4*indices[i+2];
+    const ux=out[b]-out[a], uy=out[b+1]-out[a+1];
+    const vx=out[c]-out[a], vy=out[c+1]-out[a+1];
+    const dx=x-out[a], dy=y-out[a+1], det=ux*vy-uy*vx;
+    if (!det) continue;
+    const u=(dx*vy-dy*vx)/det, v=(ux*dy-uy*dx)/det;
+    if(u<0 || v<0 || u+v>1) continue;
+    const position=points=>[0,1].map(k=>points[a+k]*(1-u-v)+points[b+k]*u+points[c+k]*v);
+    return { source:position(vertices), position };
+  }
+  return null;
+}
+
 function drawFlat(ctx,layer,pose) {
   const {id, at:[x,y], size:[w,h]}=layer;
-  const sample=(u,v)=>pose.point(id,x+u*w,y+v*h);
+  // 一张贴图只能套一次仿射变换，降级时腿和鞋都用脚踝的刚性变换，避免鞋口错开。
+  const sample=(u,v)=>pose.point(id,x+u*w,y+v*h,true);
   const [ax,ay]=sample(.5,0), [bx,by]=sample(.5,1);
   const [lx,ly]=sample(0,.5), [rx,ry]=sample(1,.5);
   const [cx,cy]=sample(.5,.5);
+  const m=layer.affine=[(rx-lx)/w,(ry-ly)/w,(bx-ax)/h,(by-ay)/h,cx,cy];
   ctx.save();
-  ctx.transform((rx-lx)/w,(ry-ly)/w,(bx-ax)/h,(by-ay)/h,cx,cy);
+  ctx.transform(...m);
   ctx.drawImage(layer.image,-w/2,-h/2);
   ctx.restore();
 }
@@ -1256,11 +1352,15 @@ class IdleRig {
       plane.version++;
     }
     const pose=makePose(t,state,motion);
+    this.drawnMeshes=null;
     this.head=pose.head;
     if (this.mode!=='canvas') {
       if (this.surface===undefined) this.#init();
       try {
-        if (this.surface?.draw(ctx,pose,this.hidden)) return 'mesh';
+        if (this.surface?.draw(ctx,pose,this.hidden)) {
+          this.drawnMeshes=this.surface.meshes;
+          return 'mesh';
+        }
       } catch (err) {
         this.surface?.dispose();
         this.surface=null;
@@ -1269,6 +1369,46 @@ class IdleRig {
     }
     for(const l of this.layers) if(!this.hidden.has(l.id)) drawFlat(ctx,l,pose);
     return 'canvas';
+  }
+
+  pickGrip(x,y) {
+    const probe=this.probe ??= canvas2d(1,1).getContext('2d',{willReadFrequently:true});
+    // 按绘制顺序逆序遍历，只响应最上方实际可见的部位。遮住尾巴的长发和裙摆优先。
+    for(let i=this.layers.length-1;i>=0;i--) {
+      const {id,at:[left,top],size:[w,h],image,affine}=this.layers[i];
+      if(this.hidden.has(id)) continue;
+      let source, position;
+      if(this.drawnMeshes) {
+        const hit=meshHit(this.drawnMeshes[i],x,y);
+        if(!hit) continue;
+        ({source,position}=hit);
+      } else {
+        if(!affine) continue;
+        const [a,b,c,d,e,f]=affine;
+        const det=a*d-b*c;
+        if(!det) continue;
+        source=[left+w/2+((x-e)*d-(y-f)*c)/det,top+h/2+((y-f)*a-(x-e)*b)/det];
+      }
+      const u=Math.floor(source[0]-left), v=Math.floor(source[1]-top);
+      if(u<0 || v<0 || u>=w || v>=h) continue;
+      probe.clearRect(0,0,1,1);
+      probe.drawImage(image,u,v,1,1,0,0,1,1);
+      if(probe.getImageData(0,0,1,1).data[3]<32) continue;
+      if(id!=='Ahoge' && id!=='Tail') return null;
+      return {id,x,y,source,position,index:i};
+    }
+    return null;
+  }
+
+  gripPoint(hit) {
+    const layer=this.layers[hit.index];
+    if(this.drawnMeshes && hit.position) return hit.position(this.drawnMeshes[hit.index].out);
+    if(!this.drawnMeshes && layer.affine) {
+      const [a,b,c,d,e,f]=layer.affine;
+      const x=hit.source[0]-layer.at[0]-layer.size[0]/2, y=hit.source[1]-layer.at[1]-layer.size[1]/2;
+      return [a*x+c*y+e,b*x+d*y+f];
+    }
+    return [hit.x,hit.y];
   }
 
   dispose() {
@@ -1342,9 +1482,15 @@ function canvasPixel(canvas, clientX, clientY) {
   const r=canvas.getBoundingClientRect();
   const w=canvas.width, h=canvas.height;
   if (!(w>0 && h>0 && r.width>0 && r.height>0)) return null;
-  const scale=Math.min(r.width/w,r.height/h);
-  const x=(clientX-r.left-r.width/2)/scale+w/2;
-  const y=(clientY-r.top-r.height/2)/scale+h/2;
+  // CSS 变换后的包围框中心就是画布中心，即使 transform-origin 设在头部也成立。
+  // 先逆转外层旋转，再扣除 object-fit 的留白。兼容未挂到 DOM 的单测画布。
+  const style=canvas.ownerDocument?.defaultView?.getComputedStyle(canvas);
+  const matrix=style && style.transform!=='none' ? new DOMMatrixReadOnly(style.transform) : null;
+  const dx=clientX-r.left-r.width/2, dy=clientY-r.top-r.height/2;
+  const scale=style ? Math.min(parseFloat(style.width)/w,parseFloat(style.height)/h) : Math.min(r.width/w,r.height/h);
+  const det=matrix ? matrix.a*matrix.d-matrix.b*matrix.c : 1;
+  const x=(matrix ? (matrix.d*dx-matrix.c*dy)/det : dx)/scale+w/2;
+  const y=(matrix ? (matrix.a*dy-matrix.b*dx)/det : dy)/scale+h/2;
   return x>=0 && y>=0 && x<w && y<h ? [x,y] : null;
 }
 
@@ -1441,7 +1587,341 @@ class HeadPress {
   }
 }
 
+// 指针速度按模型像素/秒表示。局部弯曲和全身牵引共用抓点，动画时钟独立于 MCP。
+
+const GRIP_DISTANCE = 4;
+const SWING_DEGREES = Object.freeze({ Ahoge: 54, Tail: 108 });
+const SWING_SECONDS = 2.8;
+// 正面贴图上躯干与头部之间的重心，和两只鞋底之间的支点。
+const BODY_CENTER = Object.freeze([550, 1020]);
+const FOOT_CENTER = Object.freeze([550, 1733]);
+const limitGrip = (v, max) => Math.min(max, Math.max(-max, v));
+const toRad = Math.PI / 180;
+const gripAngle = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+function easeGrip(t) {
+  t = Math.min(1, Math.max(0, t));
+  return t*t*(3-2*t);
+}
+
+// 桌面会为保留完整头部把画面推回工作区。用显示出来的抓点计算离手和换抓，
+// 否则边缘的这段偏移会在回正时消失，导致脚滑向原本的鼠标位置。
+function visibleAnchor(frame, unit, rotation) {
+  if (!frame.screenOffset) return frame.anchor;
+  const [dx,dy] = gripAngle(...frame.screenOffset,-rotation);
+  return [frame.anchor[0]+dx/unit, frame.anchor[1]+dy/unit];
+}
+
+// 只有松开尾巴才会改变最终站立位置。先求离手一瞬间重心实际在哪里，
+// 再算短暂滑行和下落。后续的摆角、尾鳍形变都不参与决定落点。
+function releaseTail(s, point, floor, cancelled) {
+  const [cx,cy] = BODY_CENTER;
+  const [rx,ry] = gripAngle(cx-point[0], cy-point[1], s.angle);
+  const from = [s.anchor[0]+rx-cx, s.anchor[1]+ry-cy];
+  const [vx,vy] = gripAngle(s.vx,s.vy,-s.rotation);
+  const strength = cancelled ? 0 : Math.min(1, Math.hypot(s.angle,s.speed*.06)*2);
+  const slide = strength*56*Math.tanh((vx-ry*s.speed)*.00072);
+  const drop = strength*(60+42*Math.tanh((vy+rx*s.speed)*.00055));
+  // 直立时若下方空间不足，只收掉本次提尾巴新增的下移量。保留用户原本的贴边拖放。
+  const maxDrop = Math.abs(Math.sin(s.rotation/2)) < 1e-6 ? Math.max(0,floor/s.unit) : Infinity;
+  return { from, to:[from[0]+slide, Math.min(maxDrop,from[1]+drop)] };
+}
+
+function landingOffset(landing, width, rotation) {
+  if (!landing) return { x:0, y:0 };
+  const [x,y] = gripAngle(...landing,rotation*toRad);
+  return { x:x*width/1152, y:y*width/1152 };
+}
+
+// 两只鞋底略有高低差。用原图鞋底轮廓拟合倾斜时最低点，避免左右换脚时穿地。
+function soleLift(angle) {
+  const roll = Math.abs(Math.sin(angle));
+  return Math.max(0,60*roll+50*roll*roll-(angle<0 ? 3 : 0));
+}
+
+// 脚站稳后若头部即将碰到边缘，单独收住朝墙一侧的摆幅，避免每次摆动都把脚推走。
+// 复用网页和桌面的实际头部边界。连直立都放不下时，仍交给原有的头部夹取逻辑。
+function fitLandingSwing(g, fits) {
+  if (!g?.plant || !g.angle) return;
+  const y = g.anchor[1]+g.plant*soleLift(g.angle);
+  const pose = scale => {
+    const angle = g.angle*scale;
+    return { ...g, angle, anchor:[g.anchor[0],y-g.plant*soleLift(angle)] };
+  };
+  if (fits(pose(1.25)) || !fits(pose(0))) return;
+  let low=0, high=1.25;
+  for (let i=0;i<11;i++) {
+    const mid=(low+high)/2;
+    if (fits(pose(mid))) low=mid;
+    else high=mid;
+  }
+  // 使用最后 20% 的角度余量减速，避免抵达极限时突然停住。
+  const k=low ? low*(.8+.2*Math.tanh((1/low-.8)/.2)) : 0;
+  const adjusted=pose(1-g.plant*(1-k));
+  g.angle=adjusted.angle;
+  g.anchor=adjusted.anchor;
+}
+
+// 从当前抓点反算转动后的平移，让形变、呼吸和全身摆动都不会把指针从呆毛/尾巴甩开。
+// origin 为 CSS 旋转中心在模型中的位置，rotation 为外部旋转。返回屏幕坐标系的额外位移。
+function gripTransform(g, origin, width, rotation) {
+  if (!g?.dragged) return { x: 0, y: 0, rotation: 0 };
+  const point = g.pivot ?? g.point;
+  const [u,v] = gripAngle(point[0]-origin.x, point[1]-origin.y, g.angle);
+  const [dx,dy] = gripAngle(g.anchor[0]-origin.x-u, g.anchor[1]-origin.y-v, rotation * toRad);
+  const unit = width/1152;
+  return { x: (dx + g.driftX) * unit, y: (dy + g.driftY) * unit, rotation: g.angle/toRad };
+}
+
+class PartGrip {
+  // 局部运动是本地显示偏好，复位和换抓都保留选择。
+  layeredInertia = false;
+
+  reset() {
+    this.state = null;
+  }
+
+  down(hit, x, y, unit, now, rotation = 0, frame) {
+    // 回摆途中再次抓取时，初始位置包含上一帧的旋转和滑行，不能用裸贴图坐标。
+    const prior = frame?.dragged ? frame : null;
+    const anchor = [hit.x, hit.y];
+    if (prior) {
+      const point = prior.pivot ?? prior.point;
+      const [u,v] = gripAngle(hit.x-point[0], hit.y-point[1], prior.angle);
+      const [dx,dy] = gripAngle(prior.driftX, prior.driftY, -rotation*toRad);
+      const [ax,ay] = visibleAnchor(prior,unit,rotation*toRad);
+      anchor[0] = ax+u+dx;
+      anchor[1] = ay+v+dy;
+    }
+    this.state = {
+      part: hit.id, hit, anchor, rotation: rotation * toRad,
+      returning: this.state?.dragged && !this.state.held ? this.state : this.state?.returning ?? null,
+      startX: x, startY: y, x, y, unit: Math.max(.02, unit),
+      lastMove: now, lastTick: now, vx: 0, vy: 0, angle: prior?.angle ?? 0, speed: 0,
+      held: true, dragged: false, pull: prior?.part === hit.id ? prior.pull : 0, tension: 0, release: null,
+      mid: 0, midSpeed: 0, tip: 0, tipSpeed: 0,
+      torso: 0, torsoSpeed: 0, skirt: 0, skirtSpeed: 0, hem: 0, hemSpeed: 0, feet: 0, feetSpeed: 0,
+      mix: this.layeredInertia ? 1 : 0, airborne: 1,
+    };
+  }
+
+  move(x, y, now) {
+    const s = this.state;
+    if (!s?.held) return;
+    if (!s.dragged && Math.hypot(x - s.startX, y - s.startY) <= GRIP_DISTANCE) return;
+    if (x === s.x && y === s.y) return;
+    // 按事件时间推进，低帧率下也不会用最后一次鼠标速度代替整帧的轨迹。
+    if (s.dragged) this.#advance(s,now);
+    // 只过滤摆动的驱动力，抓点仍跟着真实指针。慢拖保持线性，斜甩和横甩共用同一上限。
+    const elapsed = Math.max(1,now-s.lastMove);
+    const dt = Math.min(90,elapsed);
+    const dx = x-s.x, dy = y-s.y, distance = Math.hypot(dx,dy);
+    const raw = 1000*distance/dt/s.unit;
+    const rate = raw < 520 ? raw : 520+690*Math.tanh((raw-520)/690);
+    // 停住再起步时丢掉已经衰减的旧速度，也不把一条突跳事件当成持续加速。
+    const weight = 1-Math.exp(-Math.min(dt,32)/40);
+    const keep = (1-weight)*Math.exp(-Math.max(0,elapsed-40)/55);
+    s.vx = s.vx*keep + weight*rate*dx/distance;
+    s.vy = s.vy*keep + weight*rate*dy/distance;
+    s.x = x; s.y = y; s.lastMove = now;
+    if (!s.dragged) {
+      if (s.returning) {
+        for (const key of ['angle','speed','mid','midSpeed','tip','tipSpeed','torso','torsoSpeed',
+          'skirt','skirtSpeed','hem','hemSpeed','feet','feetSpeed','mix','airborne']) s[key] = s.returning[key];
+        if (s.part === s.returning.part) s.pull = s.returning.pull;
+        s.returning = null;
+      }
+      s.dragged = true;
+      s.started = now;
+      s.lastTick = now;
+    }
+  }
+
+  up(now, cancelled = false, frame, floor = Infinity) {
+    const s = this.state;
+    if (!s?.held) return;
+    if (cancelled && !s.dragged) { this.state = s.returning; return; }
+    if (s.dragged) this.sample(now);
+    s.held = false;
+    s.release = now;
+    const energy = cancelled ? 0 : Math.exp(-Math.max(0, now-s.lastMove)/65);
+    s.vx *= energy; s.vy *= energy;
+    if (!s.dragged) return;
+    if (s.part === 'Tail') {
+      const held = frame?.part === 'Tail' && frame.held && frame.hit === s.hit;
+      const point = held && frame.point ? frame.point : [s.hit.x,s.hit.y];
+      if (held) s.anchor = visibleAnchor(frame,s.unit,s.rotation);
+      s.landing = releaseTail(s,point,floor,cancelled);
+    } else if (!cancelled) {
+      // 短促甩动在第一帧前松手也有惯性。静止悬挂时，发根松开会有一次较轻的回弹。
+      const [vx] = gripAngle(s.vx,s.vy,-s.rotation);
+      const impulse = 1.35*Math.tanh(vx*.00092);
+      const recoil = Math.max(0,1-Math.hypot(s.angle,s.speed*.12,impulse*.2)*3);
+      const direction = Math.sign(s.angle+.12*(s.speed+impulse) || 1);
+      s.speed = limitGrip(s.speed + impulse + direction*recoil*2.2,8.6);
+    }
+  }
+
+  sample(now) {
+    const s = this.state;
+    if (!s) return null;
+    // 回摆中又轻点时，局部扭动叠在原来的运动上，避免松开时身体突然跳回正面。
+    if (s.returning) {
+      const frame = this.#sampleState(s.returning, now);
+      if (frame) {
+        const tap = this.#sampleState(s, now);
+        if (tap?.part === frame.part) frame.twist = limitGrip(frame.twist + tap.twist, 1);
+        else if (tap) frame.tap = tap;
+        return frame;
+      }
+      s.returning = null;
+      s.angle = s.pull = 0;
+      // 按着新部位等旧摆动完全停下后，画布已经接管落点，不再叠加上次离手偏移。
+      s.anchor = [s.hit.x,s.hit.y];
+    }
+    const frame = this.#sampleState(s, now);
+    if (!frame && !s.held) this.reset();
+    return frame;
+  }
+
+  #advance(s,now) {
+    const hair = s.part === 'Ahoge';
+    const rest = hair ? limitGrip(Math.atan2(551-s.hit.x, 1070-s.hit.y), .19) : -76*toRad;
+    const max = SWING_DEGREES[s.part]*toRad;
+    // 弹簧按秒积分。长时间切到后台时只补最近一段，避免恢复窗口时追算全部历史。
+    let dt = Math.min(SWING_SECONDS,Math.max(0,now-s.lastTick)/1000);
+    s.lastTick = now;
+    const [ux,uy] = gripAngle(s.vx,s.vy,-s.rotation);
+    while (dt > 0) {
+      const h = Math.min(1/180,dt);
+      const t = now - (dt-h*.5)*1000;
+      const decay = s.held ? Math.exp(-Math.max(0,t-s.lastMove)/95) : 0;
+      const vx = ux*decay, vy = uy*decay;
+      const drive = hair ? vx*.00036 : vx*.00019 + vy*.00016;
+      const target = s.held ? rest + drive : 0;
+      // 尾巴刚提起和首次落脚时吸收一部分冲击，其余时间保留多次往返的动量。
+      const elapsed = (t-(s.held ? s.started : s.release))*.001;
+      const damping = (s.held ? 2.65 : 3) + (hair ? 0 : (s.held ? 2.3 : 3.4)*(1-easeGrip((elapsed-.17)/.2)));
+      const k = hair ? 81 : 68;
+      // 接近极限时渐进刹车。换抓呆毛时允许继承尾巴的大倾角，再连续摆回正常范围。
+      const edge = hair ? .55 : .74;
+      const brake = s.angle*s.speed>0 ? 28*easeGrip((Math.abs(s.angle)/max-edge)/(1-edge)) : 0;
+      // 连续大幅反向拖动会给摆动反复加速。仅在高速区额外耗散动量，不改变小幅回摆的节奏。
+      const drag = 9*easeGrip((Math.abs(s.speed)-(hair ? 4 : 6.2))/2.5);
+      s.speed = limitGrip(s.speed+h*(k*(target-s.angle)-(damping+brake+drag)*s.speed),8.6);
+      const limit = Math.max(max,Math.abs(s.angle));
+      const next = s.angle + h*s.speed;
+      s.angle = limitGrip(next,limit);
+      if (s.angle !== next) s.speed = 0;
+      s.tension += h*(320*((s.held ? 1 : 0)-s.pull) - 21*s.tension);
+      s.pull += h*s.tension;
+      // 发束保留自己的绝对角度。重力把头发往下带，横移时发束逆着移动方向拖曳。
+      // 发梢只跟随中段，不直接追身体，因而可以在身体已经折返时继续沿原方向移动。
+      const lateral = vx*Math.cos(s.angle)+vy*Math.sin(s.angle);
+      const flow = s.angle-.22*Math.sin(s.angle)+limitGrip(.00008*lateral,.26);
+      s.midSpeed += h*(520*(flow-s.mid)-28*s.midSpeed);
+      s.mid += h*s.midSpeed;
+      s.tipSpeed += h*(245*(s.mid-s.tip)-16*s.tipSpeed);
+      s.tip += h*s.tipSpeed;
+      // 躯干先跟随整体倾角。裙身带动裙边，腿脚从躯干独立跟随，不由布料拉着走。
+      // 始终保留运动相位，途中切换显示或换抓时只需平滑改变权重。
+      const gravity = Math.sin(s.angle);
+      s.torsoSpeed += h*(1080*(s.angle-.025*gravity+.000024*lateral-s.torso)-43*s.torsoSpeed);
+      s.torso += h*s.torsoSpeed;
+      s.skirtSpeed += h*(488*(s.torso-.05*gravity+.000046*lateral-s.skirt)-25*s.skirtSpeed);
+      s.skirt += h*s.skirtSpeed;
+      s.hemSpeed += h*(210*(s.skirt-.06*gravity+.00005*lateral-s.hem)-14*s.hemSpeed);
+      s.hem += h*s.hemSpeed;
+      s.feetSpeed += h*(175*(s.torso-.07*gravity+.00003*lateral-s.feet)-17*s.feetSpeed);
+      s.feet += h*s.feetSpeed;
+      s.mix = Math.max(0,Math.min(1,s.mix+(this.layeredInertia ? h : -h)/.14));
+      if (s.held) s.airborne = Math.min(1,s.airborne+h/.14);
+      else if (s.landing) s.airborne = Math.min(s.airborne,1-easeGrip((elapsed-.10)/.18));
+      dt -= h;
+    }
+  }
+
+  #sampleState(s, now) {
+    const hair = s.part === 'Ahoge';
+    const age = s.held ? 0 : Math.max(0, (now-s.release)/1000);
+    if (!s.dragged) {
+      if (s.held) return null;
+      if (age >= (hair ? .54 : .68)) return null;
+      // 轻点只弯曲当前部位。先蓄力，再反向越过原位，衰减停稳。
+      const wave = Math.sin(age*(hair ? 27 : 21)) * Math.exp(-age*(hair ? 9 : 7)) * 1.62;
+      return { part: s.part, twist: wave, pull: 0, dragged: false };
+    }
+    if (age >= SWING_SECONDS) return null;
+    this.#advance(s,now);
+    const decay = Math.exp(-Math.max(0, now-s.lastMove)/85);
+    const [vx,vy] = gripAngle(s.vx*decay, s.vy*decay, -s.rotation);
+    const fade = easeGrip((SWING_SECONDS-age)/.58);
+    const coast = hair ? Math.sin(age*11)*Math.exp(-age*6.8)*.048 : 0;
+    const blend = easeGrip(s.mix)*fade;
+    const frame = {
+      part: s.part, dragged: true, held: s.held, reaction: s.held || age < .32,
+      anchor: s.anchor, hit: s.hit, follow: 1-easeGrip(age/.45),
+      angle: s.angle*fade, driftX: s.vx*coast, driftY: s.vy*coast, pull: s.pull,
+      hairMid: Math.tanh(2.9*(s.angle-s.mid))*fade, hairTip: Math.tanh(2.5*(s.angle-s.tip))*fade,
+      torso: Math.tanh(5*(s.angle-s.torso))*blend,
+      skirt: Math.tanh(3.8*(s.torso-s.skirt))*blend,
+      hem: Math.tanh(2*(s.torso-s.hem))*blend,
+      feet: Math.tanh(2.35*(s.torso-s.feet))*blend*s.airborne,
+      twist: limitGrip((hair ? vx : vy)*.0002, .65)*s.pull,
+    };
+    if (s.landing) {
+      const {from,to} = s.landing;
+      const plant = easeGrip((age-.16)/.16);
+      const progress = [1-(1-Math.min(1,age/.34))**3,easeGrip(age/.26)];
+      frame.pivot = BODY_CENTER.map((v,i)=>v+(FOOT_CENTER[i]-v)*plant);
+      frame.anchor = frame.pivot.map((v,i)=>v+from[i]+(to[i]-from[i])*progress[i]);
+      frame.plant = plant;
+      frame.anchor[1] -= plant*soleLift(frame.angle);
+      frame.landing = to;
+    }
+    return frame;
+  }
+
+  bind(canvas, pick, animate, getRotation, getFrame, getFloor) {
+    this.unbind?.();
+    let pointer = null;
+    const point = e => [e.screenX ?? e.clientX, e.screenY ?? e.clientY];
+    const down = e => {
+      if (e.button !== 0 || e.isPrimary === false || pointer != null) return;
+      const xy = canvasPixel(canvas, e.clientX, e.clientY);
+      const hit = xy && pick(...xy);
+      if (!hit) return;
+      const style = getComputedStyle(canvas);
+      const unit = Math.min(parseFloat(style.width)/1152, parseFloat(style.height)/2048);
+      pointer = e.pointerId;
+      this.down(hit, ...point(e), unit, performance.now(), getRotation(), getFrame?.());
+      try { canvas.setPointerCapture(pointer); } catch {}
+    };
+    const move = e => {
+      if (pointer == null || pointer !== e.pointerId) return;
+      this.move(...point(e), performance.now());
+      if (this.state?.dragged) animate();
+    };
+    const up = e => {
+      if (pointer == null || (e.pointerId != null && e.pointerId !== pointer)) return;
+      const id = pointer;
+      pointer = null;
+      this.up(performance.now(), e.type !== 'pointerup',getFrame?.(),getFloor?.());
+      try { canvas.releasePointerCapture(id); } catch {}
+      animate();
+    };
+    const events = { pointerdown:down, pointermove:move, pointerup:up, pointercancel:up, lostpointercapture:up };
+    for (const [type, fn] of Object.entries(events)) canvas.addEventListener(type, fn);
+    globalThis.addEventListener('blur', up);
+    this.unbind = () => {
+      for (const [type, fn] of Object.entries(events)) canvas.removeEventListener(type, fn);
+      globalThis.removeEventListener('blur', up);
+      this.reset();
+    };
+  }
+}
+
 // 鲸鱼娘分层木偶渲染器（Canvas 2D + 可选 WebGL 2 局部形变）。非官方 Cubism 运行时。
+
 
 
 
@@ -1463,6 +1943,34 @@ function puppetFiles(model) {
   return [...files];
 }
 
+// 临时表情只在牵引期间参与合成。松手后直接显示当时控制器的最新表情和口型。
+const gripFaces = {
+  Ahoge: { eyes: null, mouth: 'open_wide', blush: 'soft', fx: ['sweat'] },
+  Tail: { eyes: 'squinch', mouth: 'wavy', blush: 'strong', fx: [] },
+};
+
+function drawSquinch(ctx) {
+  // 沿脸部本身的倾角画出两只紧紧眯起的眼睛，刘海照常在其上方绘制。
+  for (const [x,y,side] of [[450,858,1],[644,831,-1]]) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(-.135);
+    ctx.scale(side,1);
+    ctx.strokeStyle='#0e0910';
+    ctx.lineWidth=15;
+    ctx.lineCap='round';
+    ctx.lineJoin='round';
+    ctx.beginPath();
+    ctx.moveTo(-38,-33);
+    ctx.quadraticCurveTo(-9,-25,39,0);
+    ctx.quadraticCurveTo(-4,13,-40,31);
+    ctx.moveTo(28,0);
+    ctx.lineTo(-31,-1);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function mouthFrame(state, t) {
   if (state.mouthOverride) return state.mouthOverride;
   if (state.talking) {
@@ -1473,8 +1981,23 @@ function mouthFrame(state, t) {
   return state.mouth;
 }
 
+// 立姿与单图共用同一模型坐标系。每个视角自己的躯干支点落在正面的对应点，
+// 避免把带有偏心尾巴的整张 PNG 居中时，角色在切换瞬间上下或左右跳动。
+function idlePlacement(model, view, pose, W, H, unit) {
+  const [ax, ay] = view.anchor;
+  const [cx, cy] = model.views.front.anchor;
+  const { width, height } = model.canvas;
+  return {
+    ax, ay,
+    x: W / 2 + (cx - width / 2 + pose.x * width / 100) * unit,
+    y: H / 2 + (cy - height / 2 + pose.y * height / 100) * unit,
+    scale: unit * pose.scale, angle: pose.rotation * Math.PI / 180,
+  };
+}
+
 class WhalePuppet {
   #irisCanvas = null;
+  #gripActive = false;
 
   constructor(canvas, baseUrl = '../') {
     this.canvas = canvas;
@@ -1483,14 +2006,33 @@ class WhalePuppet {
     this.rig = null;
     this.classic = false;
     this.press = new HeadPress();
+    this.grip = new PartGrip();
+    this.gripFrame = null;
     this.headFrame = null;
     this.images = new Map();
     this.manualTime = null; // 截图/测试时可固定时间
+    this.padding = { x: 0, y: 0 };
+  }
+
+  // 保留逻辑画布尺寸，额外的像素只用来容纳伸出原窗口的部分。
+  setPresetPadding(enabled, w = this.canvas.width - 2 * this.padding.x, h = this.canvas.height - 2 * this.padding.y) {
+    const pad = enabled ? presetPadding(w, h) : { x: 0, y: 0 };
+    // Canvas 的位图尺寸是整数。先对两边的留白取整，确保反复切换不丢像素。
+    const x = Math.ceil(pad.x), y = Math.ceil(pad.y);
+    const width = w + 2 * x, height = h + 2 * y;
+    if (this.canvas.width === width && this.canvas.height === height &&
+        this.padding.x === x && this.padding.y === y) return;
+    this.padding = { x, y };
+    this.canvas.width = width;
+    this.canvas.height = height;
+    this.draw();
   }
 
   async load(bundle) {
     this.loaded = false;
     this.press.dispose();
+    this.grip.unbind?.();
+    this.resetGrip();
     this.headFrame = null;
     const model = bundle?.model ?? await (await fetch(this.baseUrl + 'runtime/model.json')).json();
     this.model = model;
@@ -1516,18 +2058,23 @@ class WhalePuppet {
       catch (err) { console.warn('补画素材不可用，改用原图层', err); }
     }
     if (this.canvas.addEventListener) {
-      this.press.bind(this.canvas, () => this.headFrame, () => {
+      const animate = () => {
+        // 拖动已通知外层扩窗时，切换视角可能抢在第一帧之前。必须成对通知收回。
+        if (this.grip.state?.dragged) this.#gripActive = true;
         // 只手动绘制一帧的嵌入页面也可响应点击。已有渲染循环时直接共用。
         if (!this.raf && !this.pressRaf) {
           const update=()=>{
             this.pressRaf=null;
             if (!this.loaded || this.raf) return;
             this.draw();
-            if (this.press.active) this.pressRaf=requestAnimationFrame(update);
+            if (this.press.active || this.grip.state) this.pressRaf=requestAnimationFrame(update);
           };
           this.pressRaf=requestAnimationFrame(update);
         }
-      });
+      };
+      if (this.rig) this.grip.bind(this.canvas, (px,py) => this.pickGrip(px,py), animate,
+        () => this.controller.state.transform?.rotation ?? 0, () => this.gripFrame, () => this.gripFloor?.());
+      this.press.bind(this.canvas, () => this.grip.state?.held ? null : this.headFrame, animate);
     }
     this.loaded = true;
     return this;
@@ -1548,11 +2095,41 @@ class WhalePuppet {
   dispose() {
     this.stop();
     this.press.dispose();
+    this.grip.unbind?.();
+    this.resetGrip();
     this.headFrame = null;
     this.rig?.dispose();
     this.rig = null;
     this.images.clear();
     this.loaded = false;
+  }
+
+  pickGrip(px,py) {
+    const m=this.headFrame?.matrix;
+    if (!m || this.classic || this.currentView !== 'front' || !this.rig || this.controller.sequence ||
+        this.lastDrawn?.renderer === 'classic' || this.controller.state.motion?.name === 'spin') return null;
+    const det=m.a*m.d-m.b*m.c;
+    if (!det) return null;
+    const x=((px-m.e)*m.d-(py-m.f)*m.c)/det;
+    const y=((py-m.f)*m.a-(px-m.e)*m.b)/det;
+    return this.rig.pickGrip(x,y);
+  }
+
+  resetGrip() {
+    this.grip.reset();
+    this.#placeGrip(null,true);
+  }
+
+  #placeGrip(g,reset = false) {
+    const wasDragging=this.#gripActive;
+    const landing=reset || g?.dragged ? undefined : this.gripFrame?.landing;
+    this.#gripActive=Boolean(g?.dragged);
+    if (g?.dragged) {
+      g.point=this.rig.gripPoint(g.hit);
+      if (!g.pivot) g.anchor=g.anchor.map((value,i)=>g.point[i]+(value-g.point[i])*g.follow);
+    }
+    this.gripFrame=g;
+    if (g?.dragged || wasDragging) this.onGripFrame?.(g?.dragged ? g : null,landing);
   }
 
   #blinkAmount(t, state) {
@@ -1593,18 +2170,23 @@ class WhalePuppet {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const state = this.controller.getState();
+    if ((this.grip.state || this.gripFrame) && (state.sequence || state.view !== 'front' ||
+        state.motion?.name === 'spin' || this.classic || !this.rig)) this.resetGrip();
     const t = this.time();
     const model = this.model;
+    const s = Math.min((W - 2 * this.padding.x) / model.canvas.width, (H - 2 * this.padding.y) / model.canvas.height);
     // 姿态序列始终直接绘制整图，包括 front.png。这里不叠加木偶、呼吸或嘴型。
     if (state.sequence) {
       const pose = state.sequence.sample;
       const view = model.views[pose.view];
-      const placement = posePlacement(view, pose, W, H);
+      const placement = state.sequence.clip.idlePreset
+        ? idlePlacement(model, view, pose, W, H, s)
+        : posePlacement(view, pose, W, H);
       const { x, y, angle, scale, ay } = placement;
       const foot = (1733-ay)*scale;
       squeeze(ctx, amount, x-Math.sin(angle)*foot, y+Math.cos(angle)*foot, angle);
       this.headFrame={view:pose.view,matrix:ctx.getTransform?.(),placement,flip:pose.flip};
-      drawPose(ctx, this.images.get(view.file), view, pose, W, H);
+      drawPlacedPose(ctx, this.images.get(view.file), pose, placement);
       this.currentView = pose.view;
       this.lastDrawn = { view: pose.view, t, frame: pose.index, position: state.sequence.position };
       return;
@@ -1614,8 +2196,7 @@ class WhalePuppet {
     this.currentView = view;
 
     // 适配画布：以模型 1152x2048 为坐标
-    const s = Math.min(W / 1152, H / 2048);
-    ctx.setTransform(s, 0, 0, s, (W - 1152 * s) / 2, (H - 2048 * s) / 2);
+    ctx.setTransform(s, 0, 0, s, (W - model.canvas.width * s) / 2, (H - model.canvas.height * s) / 2);
 
     const idle = state.idle;
     const breath = idle ? Math.sin(t * 1.6) * state.params.breath : 0;
@@ -1640,14 +2221,17 @@ class WhalePuppet {
     // 摆尾调到 150% 时，尾尖比默认姿态更靠近画布右边。逐步留出约 6 px。
     const extraSwing = idle && this.rig && !this.classic ? Math.max(0, (p.tailSway ?? 1)*p.breath-1) : 0;
     squeeze(ctx, amount, 547, 1733+mo.bodyY, 0, .05-.02*extraSwing);
-    const lookX = p.lookX, lookY = p.lookY;
-    const blink = this.#blinkAmount(t, state);
-    const expr = model.expressions[state.expression];
+    const grip = this.grip.sample(performance.now());
+    if (grip) mo.grip = grip;
+    const reaction = grip?.reaction && gripFaces[grip.part];
+    const lookX = reaction ? 0 : p.lookX, lookY = reaction ? 1 : p.lookY;
+    const blink = reaction ? 0 : this.#blinkAmount(t, state);
+    const expr = reaction || model.expressions[state.expression];
     // 固定眼型优先。眼睑、眼眶和虹膜总是从同一帧取，避免叠画默认黑边。
     const eyes = expr.eyes ?? model.blinkFrames.find((frame) => blink > frame.above)?.eyes;
     const openSide = eyes === 'wink_l' ? 'R' : eyes === 'wink_r' ? 'L' : null;
 
-    const frame = { state, expr, eyes, openSide, lookX, lookY, t, mouth: mouthFrame(state, t) };
+    const frame = { state, expr, eyes, openSide, lookX, lookY, t, mouth: reaction ? expr.mouth : mouthFrame(state, t) };
     if (this.rig && !this.classic) {
       // 只在素材或目光改变时刷新眼、口贴图，呼吸本身无需每帧重画静态表情。
       const keys = {
@@ -1666,6 +2250,7 @@ class WhalePuppet {
       });
       this.headFrame={view,matrix:ctx.getTransform?.(),head:this.rig.head};
       this.lastDrawn = { view, t, blink, eyes, mouth: frame.mouth, renderer };
+      this.#placeGrip(grip);
       return;
     }
     const groupTransform = (g) => {
@@ -1750,6 +2335,7 @@ class WhalePuppet {
         if (!eyes || layer.side === openSide) ctx.drawImage(this.#img(layer.file), 0, 0);
         break;
       case 'eyes':
+        if (eyes === 'squinch') { drawSquinch(ctx); break; }
         if (eyes) {
           const iris = this.model.eyeIris[eyes];
           if (iris) this.#drawIris(iris, c, ctx);

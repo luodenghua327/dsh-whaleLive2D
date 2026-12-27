@@ -16,8 +16,10 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, extname, sep } from 'node:path';
 import { WhaleController, METHODS, PARAM_SPEC, TRANSFORM_SPEC } from './controller.mjs';
+import { ARGS_DESCRIPTION, METHOD_DESCRIPTION, TOOL_DESCRIPTION, interactionSection, renderForModel } from './ai-prompt.mjs';
 import { feature, FEATURE_SPECS, validateSpecs } from './feature.mjs';
 import { createDesktopManager, desktopSupported } from './desktop-manager.mjs';
+import { createAssistantBubbles } from './assistant-bubbles.mjs';
 import { evaluatePanelRequest, parseTrustedHosts } from './panel-guard.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -270,20 +272,20 @@ export function buildToolDefinition(api) {
   return {
     name: TOOL_NAME,
     risk: 'low',
-    description: '控制鲸鱼娘角色：表情、视角（大角度/转身）、嘴型、视线、动作、整体图像实时位移/旋转（setTransform / nudgeTransform / resetTransform，顺时针角度，头部不超出渲染范围）及姿态序列（listSequences / playSequence）。参数 {method, args}',
+    description: TOOL_DESCRIPTION,
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        method: { type: 'string', description: '控制方法名，例如 setExpression / setView / playMotion / setTransform / nudgeTransform / playSequence / getState' },
-        args: { type: 'object', additionalProperties: true, description: '方法参数对象，例如 {"name":"happy"}' },
+        method: { type: 'string', enum: [...METHODS], description: METHOD_DESCRIPTION },
+        args: { type: 'object', additionalProperties: true, description: ARGS_DESCRIPTION },
       },
       required: ['method'],
     },
     output: {
       // 任意 JSON 值（标注式空约束 schema），与 controller.invoke 的返回值一致。
       schema: { description: '鲸鱼娘控制方法返回值（JSON）' },
-      render: (_args, value) => [{ type: 'text', text: typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value)) }],
+      render: renderForModel,
     },
     execute: async ({ method, args } = {}) => api.invoke(method, args),
   };
@@ -424,7 +426,8 @@ export function apply(ctx, config = {}) {
   if (config.enabled === false) return undefined;
   const env = process.env;
   const api = createWhaleLive2d({ enabled: true });
-  const desktop = createDesktopManager({ root: PLUGIN_ROOT });
+  const bubbles = createAssistantBubbles(ctx);
+  const desktop = createDesktopManager({ root: PLUGIN_ROOT, onBubbleChannel: bubbles.connect });
   // 旧布局（0.2.0/0.2.1 把 Electron 装在插件目录内）自动清理：外部 Electron 已就绪时用系统命令删掉旧 desktop/node_modules，
   // 避免下次 pnpm remove 被 *.asar 文件锁卡死。
   try { desktop.cleanupLegacy?.(); } catch { /* ignore */ }
@@ -458,23 +461,36 @@ export function apply(ctx, config = {}) {
     try { ctx[SERVICE_NAME] = api; } catch { /* fiber ctx：provide 后只读，赋值被拒属正常 */ }
   }
   // 登记 AI 可调用指令：可选读取 ctx.pilosa.tools / ctx.lfai.tools / ctx.tools，均不存在时静默跳过（不阻止挂载）。
-  // 真 dsh/cordis 里 tools 服务可能晚于本插件 apply 才 ACTIVE：用 ctx.inject(['tools'], cb)
-  // 建子 fiber 等它就绪再登记（只等这一条、不是模块级必需 inject），旧 mock/plain ctx 直接读。
-  let toolRegistered = false;
-  const registerTool = (tools) => {
-    if (toolRegistered || !tools || typeof tools.register !== 'function') return;
+  // DSH 可以单独重载 tools。即使它已就绪，也让工具和指引跟随同一个子 fiber。
+  let currentRegistration;
+  const registerTool = (tools, owner = ctx) => {
+    if (currentRegistration || typeof tools?.register !== 'function') return;
     try {
-      const off = tools.register(buildToolDefinition(api));
-      toolRegistered = true;
+      const definition = buildToolDefinition(api);
+      const off = tools.register(definition);
       api.toolRegistered = true;
-      if (typeof off === 'function') {
-        api.unregisterTool = () => {
-          if (!toolRegistered) return;
-          toolRegistered = false;
-          api.toolRegistered = false;
-          off();
-        };
+      delete api.toolRegisterError;
+      delete api.promptRegisterError;
+      // DSH 的 tools 依赖 systemPrompt。旧宿主只注册工具，提示段失败也不影响控制。
+      let offPrompt;
+      try {
+        const prompt = readOptionalService(owner, 'systemPrompt');
+        if (typeof prompt?.section === 'function' && typeof tools.get === 'function') {
+          offPrompt = prompt.section(interactionSection(tools, definition));
+        }
+      } catch (e) {
+        api.promptRegisterError = String(e?.message ?? e);
       }
+      const unregister = () => {
+        if (currentRegistration !== unregister) return;
+        currentRegistration = undefined;
+        api.toolRegistered = false;
+        try { if (typeof offPrompt === 'function') offPrompt(); }
+        finally { if (typeof off === 'function') off(); }
+      };
+      currentRegistration = unregister;
+      api.unregisterTool = unregister;
+      return unregister;
     } catch (e) {
       api.toolRegisterError = String(e?.message ?? e);
     }
@@ -484,17 +500,18 @@ export function apply(ctx, config = {}) {
   const hostTools = host && typeof host === 'object' ? host.tools : undefined;
   if (hostTools && typeof hostTools.register === 'function') {
     registerTool(hostTools);
+  } else if (typeof ctx?.inject === 'function') {
+    try {
+      const fiber = ctx.inject(['tools'], (subCtx) => {
+        const unregister = registerTool(readOptionalService(subCtx, 'tools'), subCtx);
+        if (unregister && typeof subCtx.effect === 'function') subCtx.effect(() => unregister);
+      });
+      if (fiber && typeof fiber.then === 'function') fiber.then(() => {}, () => {});
+    } catch {
+      registerTool(readOptionalService(ctx, 'tools'));
+    }
   } else {
     registerTool(readOptionalService(ctx, 'tools'));
-    if (!toolRegistered && ctx && typeof ctx.inject === 'function') {
-      try {
-        const fiber = ctx.inject(['tools'], (subCtx) => {
-          try { registerTool(subCtx.tools); } catch (e) { api.toolRegisterError = String(e?.message ?? e); }
-        });
-        // 兼容 cordis 返回 thenable fiber：吞掉未处理拒绝，失败不阻断插件
-        if (fiber && typeof fiber.then === 'function') fiber.then?.(() => {}, () => {});
-      } catch { /* ignore */ }
-    }
   }
   // 本机控制桥：默认开 127.0.0.1:8765（零配置；挂件演示页与桌宠同步都靠它）；显式 false/null 关闭；数字指定端口（0=随机）。
   const bridgePort = resolveBridgePort(config, env);
@@ -530,7 +547,7 @@ export function apply(ctx, config = {}) {
   if (ctx && typeof ctx.effect === 'function') {
     try { ctx.effect(() => () => { disposed = true; try { api.closeBridge?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
     try { ctx.effect(() => () => { try { api.unregisterTool?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
-    try { ctx.effect(() => () => { try { desktop.dispose(); } catch { /* ignore */ } }); } catch { /* ignore */ }
+    try { ctx.effect(() => () => { try { bubbles.dispose(); } finally { desktop.dispose(); } }); } catch { /* ignore */ }
   }
   return api;
 }

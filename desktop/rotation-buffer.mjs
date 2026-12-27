@@ -16,7 +16,7 @@ export function createRotationBuffer(win) {
   const wc = win.webContents;
   const layer = new BaseWindow({
     ...win.getBounds(), frame: false, transparent: true, show: false, opacity: 0,
-    resizable: false, hasShadow: false, backgroundColor: '#00000000',
+    resizable: false, enableLargerThanScreen: true, hasShadow: false, backgroundColor: '#00000000',
     focusable: false, skipTaskbar: true, alwaysOnTop: win.isAlwaysOnTop(),
   });
   win.once('closed', () => { if (!layer.isDestroyed()) layer.destroy(); });
@@ -57,7 +57,7 @@ export function createRotationBuffer(win) {
     view.setImage(frame);
   }
 
-  async function transition(before, after, revision, commit, superseded) {
+  async function transition(before, after, revision, commit, superseded, followDrag = false) {
     const display = screen.getDisplayMatching(before);
     const target = screen.getDisplayMatching(after);
     const layout = bufferLayout(before, after, display);
@@ -69,15 +69,31 @@ export function createRotationBuffer(win) {
     // 缓冲窗的重新布局和贴图分别经过原生合成，不能在第一轮绘制尚未结束时交接。
     await painted(revision, true);
     if (win.isDestroyed() || superseded()) return;
-    layer.setOpacity(1);
+    // 牵引时准备缓冲帧也会移动窗口。只跟随额外的拖动量，扣掉扩窗留白带来的原点变化。
+    // 普通的瞬时旋转仍然使用固定缓冲窗。
+    const destination = { ...after };
+    let origin = before;
+    function follow() {
+      if (win.isDestroyed() || layer.isDestroyed()) return;
+      const b = win.getBounds();
+      layer.setPosition(layout.bounds.x + b.x - origin.x, layout.bounds.y + b.y - origin.y, false);
+    }
     try {
+      if (followDrag) {
+        win.on('move', follow);
+        follow();
+      }
+      layer.setOpacity(1);
       win.setOpacity(0);
+      origin = destination;
       const next = commit();
+      if (followDrag) follow();
       await painted(next);
       await copyFrame(layout.after, target.scaleFactor);
       // 新旧两次交接都显示同一幅图。角度变化只发生在位置固定的缓冲层里。
       await painted(next);
     } finally {
+      if (followDrag) win.off('move', follow);
       try {
         if (!win.isDestroyed()) win.setOpacity(1);
       } finally {

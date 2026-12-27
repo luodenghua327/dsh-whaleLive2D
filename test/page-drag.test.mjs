@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clampPosition, computeBounds, constrainMove, createPageDrag, contentRect, headBoxFromArea, headRect, FRONT_HEAD_BOX } from '../demo/page-drag.mjs';
+import { PartGrip, gripTransform } from '../runtime/grip.mjs';
 
 function rect(left, top, width, height) {
   return { left, top, right: left + width, bottom: top + height, width, height };
@@ -298,4 +299,53 @@ test('P9 动态头部框（视角切换）重夹；FRONT_HEAD_BOX / headBoxFromA
   assert.deepEqual(c, { left: 0, top: 100, right: 200, bottom: 500, width: 200, height: 400 });
   const hh = headRect(rect(0, 0, 200, 600), { left: 0.1, top: 0.1, right: 0.5, bottom: 0.4 }, { width: 400, height: 800 });
   assert.deepEqual(hh, { left: 20, top: 140, right: 100, bottom: 260, width: 80, height: 120 });
+});
+
+test('P10 预设临时避开舞台边缘，恢复待机时可回到原拖动位置', () => {
+  let box = HEAD_BOX;
+  const { drag } = headSetup(undefined, () => box);
+  const before = drag.setPosition({ x: 440, y: 350 });
+  box = { left: 0, top: 0, right: 1, bottom: 1 };
+  const limited = drag.reclamp();
+  assert.equal(limited.x, 300);
+  assert.equal(limited.y, 100);
+  assert.ok(limited.clamped);
+  box = HEAD_BOX;
+  assert.deepEqual(drag.setPosition(before), before);
+  assert.ok(headInside(drag.headRect(), stage.box));
+  drag.dispose();
+});
+
+test('P11 向右提尾释放，头部首次回摆接近舞台边缘时脚不被推走，落点只交接一次', () => {
+  const element=makeElement({baseLeft:275,baseTop:0,width:450,height:800});
+  Object.assign(element,{offsetWidth:450,offsetHeight:800,offsetLeft:275,offsetTop:0,width:720,height:1280});
+  const puppet={controller:{state:{transform:{}}}};
+  const getTransform=(frame=puppet.gripFrame)=>gripTransform(frame,{x:576,y:1024},450,0);
+  const drag=createPageDrag({element,container:stage,headBox:FRONT_HEAD_BOX,getTransform,win:makeWindow()});
+  drag.bindGrip(puppet,()=>720);
+  drag.setPosition({x:100,y:-36});
+  const g=new PartGrip(),hit={id:'Tail',x:990,y:1174};
+  g.down(hit,0,0,450/1152,0);
+  g.move(100,-36,10);
+  const held={...g.sample(6000),point:[978,1132]};
+  g.up(6000,false,held,puppet.gripFloor());
+  const landing=g.sample(6000).landing;
+  let reduced=false;
+  for(let t=0;t<2800;t+=10) {
+    const f=puppet.gripFrame=g.sample(6000+t);
+    const angle=f.angle;
+    puppet.onGripFrame(f);
+    if (angle>0 && f.angle<angle) reduced=true;
+    assert.ok(headInside(drag.headRect(),stage.box));
+    assert.equal(drag.state().x,100);
+  }
+  assert.ok(reduced);
+  puppet.gripFrame=null;
+  puppet.onGripFrame(null,landing);
+  const pos=drag.state();
+  assert.equal(pos.x,100+landing[0]*450/1152);
+  assert.ok(Math.abs(puppet.gripFloor())<.001);
+  drag.reclamp();
+  assert.deepEqual(drag.state(),pos);
+  drag.dispose();
 });

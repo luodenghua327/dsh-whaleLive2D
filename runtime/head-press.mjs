@@ -62,9 +62,15 @@ export function canvasPixel(canvas, clientX, clientY) {
   const r=canvas.getBoundingClientRect();
   const w=canvas.width, h=canvas.height;
   if (!(w>0 && h>0 && r.width>0 && r.height>0)) return null;
-  const scale=Math.min(r.width/w,r.height/h);
-  const x=(clientX-r.left-r.width/2)/scale+w/2;
-  const y=(clientY-r.top-r.height/2)/scale+h/2;
+  // CSS 变换后的包围框中心就是画布中心，即使 transform-origin 设在头部也成立。
+  // 先逆转外层旋转，再扣除 object-fit 的留白。兼容未挂到 DOM 的单测画布。
+  const style=canvas.ownerDocument?.defaultView?.getComputedStyle(canvas);
+  const matrix=style && style.transform!=='none' ? new DOMMatrixReadOnly(style.transform) : null;
+  const dx=clientX-r.left-r.width/2, dy=clientY-r.top-r.height/2;
+  const scale=style ? Math.min(parseFloat(style.width)/w,parseFloat(style.height)/h) : Math.min(r.width/w,r.height/h);
+  const det=matrix ? matrix.a*matrix.d-matrix.b*matrix.c : 1;
+  const x=(matrix ? (matrix.d*dx-matrix.c*dy)/det : dx)/scale+w/2;
+  const y=(matrix ? (matrix.a*dy-matrix.b*dx)/det : dy)/scale+h/2;
   return x>=0 && y>=0 && x<w && y<h ? [x,y] : null;
 }
 

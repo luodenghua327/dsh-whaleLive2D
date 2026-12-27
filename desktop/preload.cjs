@@ -22,8 +22,10 @@ contextBridge.exposeInMainWorld('whaleDesktop', {
   /** 右键：请求主进程弹出原生菜单。 */
   openMenu: () => ipcRenderer.send('pet:open-menu'),
   /** 左键拖动窗口：指针移动超过阈值后开始，松开结束。 */
-  dragStart: () => ipcRenderer.send('pet:drag-start'),
+  dragStart: (info) => ipcRenderer.send('pet:drag-start', info),
   dragEnd: () => ipcRenderer.send('pet:drag-end'),
+  gripHead: (head) => ipcRenderer.send('pet:grip-head', head),
+  gripEnd: (landing) => ipcRenderer.send('pet:grip-end', landing),
   /** 桌面渲染舞台布局：基础角色画布大小 + 当前透明窗口大小（旋转时窗口会扩大以容纳整张旋转画布）。 */
   getLayout: () => ipcRenderer.sendSync('pet:get-layout'),
   layoutApplied: (revision) => { appliedRevision = revision; },

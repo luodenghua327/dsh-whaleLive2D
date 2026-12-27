@@ -68,6 +68,7 @@ function harness({ installed = true, mainExists = true, platform = 'win32', writ
   };
   const mgr = createDesktopManager({
     root,
+    onBubbleChannel: deliver => { state.deliver = deliver; },
     env: { APPDATA: 'C:/fake/appdata', LOCALAPPDATA: 'C:/fake/local', ...env },
     platform,
     spawnFn,
@@ -87,6 +88,27 @@ function harness({ installed = true, mainExists = true, platform = 'win32', writ
   });
   return { mgr, state, root, desktop, electron, mainMjs, userDataDir, instancePath };
 }
+
+test('桌宠气泡按子进程开关收发，不写入状态，退出后不再投递', async () => {
+  const {mgr,state} = harness();
+  await mgr.start();
+  const {proc} = state.procs[0];
+  assert.equal(state.spawns[0].opts.stdio[3],'ipc');
+  assert.equal(state.deliver,undefined);
+  const received=[];
+  proc.send = msg => received.push(msg);
+  proc.connected = true;
+  proc.emit('message',{type:'whale:bubble-enabled',enabled:true});
+  state.deliver({mode:'reply',text:'潮汐测试'});
+  assert.deepEqual(received,[{type:'whale:bubble',mode:'reply',text:'潮汐测试'}]);
+  assert.ok(!JSON.stringify(mgr.status()).includes('潮汐测试'));
+  proc.emit('message',{type:'whale:bubble-enabled',enabled:false});
+  assert.equal(state.deliver,undefined);
+  proc.emit('message',{type:'whale:bubble-enabled',enabled:true});
+  proc.emit('disconnect');
+  assert.equal(state.deliver,undefined);
+  await mgr.stop();
+});
 
 test('M1 辅助函数：默认 userData / Electron 路径 / 平台支持', () => {
   assert.equal(defaultUserDataDir({ APPDATA: 'C:/A' }, 'win32'), join('C:/A', 'dsh-whale-live2d-desktop'));

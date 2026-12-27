@@ -8,16 +8,18 @@
   body { margin: 0; font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; background: #eef3fb; color: #1f2a44; display: flex; height: 100vh; }
   #stage { flex: 1; display: flex; align-items: center; justify-content: center; background: repeating-conic-gradient(#f7f9fd 0 25%, #e6ecf6 0 50%) 0 0/32px 32px; }
   #stage { min-width: 0; position: relative; overflow: hidden; }
-  canvas { height: 96vh; max-width: 100%; object-fit: contain; transform-origin: 50% 50%; }
+  canvas { --idle-height: 96vh; height: var(--idle-height); max-width: 100%; object-fit: contain; transform-origin: 50% 50%; }
+  canvas.preset { flex: none; height: calc(var(--idle-height) * var(--pad-height)); max-width: calc(100% * var(--pad-width)); }
   #stage canvas { cursor: grab; touch-action: none; user-select: none; -webkit-user-drag: none; will-change: transform; }
   #stage canvas.dragging { cursor: grabbing; }
+  #bubble { position: absolute; top: 0; left: 0; z-index: 1; transform-origin: top left; }
   canvas.sequence { width: 100%; height: auto; max-height: 100vh; }
   .studio { display: inline-block; margin: 8px 0 2px; background: #315cce; color: white; font-size: 13px; border-radius: 6px; padding: 7px 12px; text-decoration: none; }
   #panel { width: 380px; overflow: auto; padding: 14px 16px; background: #fff; box-shadow: -2px 0 8px rgba(0,0,0,.08); }
   @media (max-width: 720px) {
     body { flex-direction: column; }
     #stage { min-height: 46vh; }
-    canvas, canvas.sequence { height: 46vh; }
+    canvas, canvas.sequence { --idle-height: 46vh; height: var(--idle-height); }
     #panel { width: auto; }
   }
   h1 { font-size: 17px; margin: 4px 0 8px; }
@@ -32,10 +34,12 @@
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" width="720" height="1280" aria-label="鲸鱼娘，点击头部让全身回弹"></canvas></div>
+<div id="stage"><canvas id="c" width="720" height="1280" aria-label="鲸鱼娘，点击头部让全身回弹，点按或拖动呆毛与尾巴"></canvas><div id="bubble" hidden></div></div>
 <div id="panel">
   <h1>鲸鱼娘 · Live2D 风格分层木偶</h1>
   <div class="note">点一下鲸鱼娘的头，她会全身轻轻压扁再弹回来。</div>
+  <div class="note">正面待机时，轻点呆毛或尾巴看局部回弹。按住拖一拖，看看她的表情。</div>
+  <button id="tryBubble">试播对话气泡</button><span class="note">仅演示示例文字</span>
   <div class="note">按住角色拖动可自由移动：整个头部始终完整留在左侧舞台内，身体、裙子、尾巴可超出并被舞台裁切；松手停留，点「复位」回中央。</div>
   <div class="note">非官方社区同人（与 DeepSeek 官方无关），MIT 开源。标 <span class="tag">新</span> 的为本次新制作/补全的素材。</div>
   <a class="studio" href="../demo/studio.html">打开姿态动画室 ↗</a>
@@ -45,6 +49,8 @@
   <label>发梢摆动 <input type="range" id="hairSway" min="0" max="1.5" step=".01" value="1"></label>
   <label>手腕起伏 <input type="range" id="handSway" min="0" max="1.5" step=".01" value="1"></label>
   <label>尾鳍摆动 <input type="range" id="tailSway" min="0" max="1.5" step=".01" value="1"></label>
+  <label><input type="checkbox" id="layeredInertia"> 分层惯性</label>
+  <div class="note">揪住呆毛或尾巴拖动，观察躯干、整条裙子和双脚先后摆动。</div>
   <label><input type="checkbox" id="classic"> 对比旧版图层与动作</label>
   <div id="rigInfo" class="note"></div>
   <h2>单图动作</h2><div id="sequences"></div>
@@ -73,7 +79,9 @@
 <script type="module">
 import { WhalePuppet } from '../runtime/whale-puppet.mjs';
 import { HEAD_AREAS } from '../runtime/head-press.mjs';
-import { createPageDrag, FRONT_HEAD_BOX, headBoxFromArea, WHOLE_BOX, contentRect } from '../demo/page-drag.mjs';
+import { gripTransform } from '../runtime/grip.mjs';
+import { placePreviewBubble, createSpeechBubble } from '../runtime/speech-bubble.mjs';
+import { createPageDrag, FRONT_HEAD_BOX, headBoxFromArea, presetHeadBox, WHOLE_BOX, contentRect } from '../demo/page-drag.mjs';
 const puppet = new WhalePuppet(document.getElementById('c'), '../');
 await puppet.load();
 window.whale = puppet;
@@ -92,7 +100,8 @@ function headBoxForView(view) {
 }
 function currentHeadBox() {
   const s = ctl.getState();
-  // 单图动作会整图移动/缩放/旋转，头部位置随帧变化，保守地按整张画布约束。
+  if (s.sequence?.clip.idlePreset) return presetHeadBox(s.sequence.clip.idlePreset);
+  // 导入的动作未知，保守地按整张画布约束。
   if (s.sequence) return WHOLE_BOX;
   return headBoxForView(puppet.currentView || s.view);
 }
@@ -102,30 +111,71 @@ function displayedContentSize() {
   const w = Number(cv.offsetWidth) || Number(cv.clientWidth) || 0;
   const h = Number(cv.offsetHeight) || Number(cv.clientHeight) || 0;
   const c = contentRect({ left: 0, top: 0, right: w, bottom: h, width: w, height: h }, { width: cv.width, height: cv.height });
-  return { width: c.width || w, height: c.height || h };
-}
-function externalTransform() {
-  const st = ctl.getState().transform || {};
-  const { width, height } = displayedContentSize();
+  // 外部位移仍按未加透明留白的画布计算。
   return {
-    x: (Number(st.x) || 0) / 100 * width,
-    y: (Number(st.y) || 0) / 100 * height,
-    rotation: Number(st.rotation) || 0,
+    width: (c.width || w) * (cv.width - 2 * puppet.padding.x) / cv.width,
+    height: (c.height || h) * (cv.height - 2 * puppet.padding.y) / cv.height,
   };
 }
+function externalTransform(grip = puppet.gripFrame) {
+  const st = ctl.getState().transform || {};
+  const { width, height } = displayedContentSize();
+  const extra = gripTransform(grip, { x: 576, y: 1024 }, width, st.rotation);
+  return {
+    x: (Number(st.x) || 0) / 100 * width + extra.x,
+    y: (Number(st.y) || 0) / 100 * height + extra.y,
+    rotation: (Number(st.rotation) || 0) + extra.rotation,
+  };
+}
+// 预设可能临时需要更多头部空间。结束时回到原位，用户在播放期间的拖动仍生效。
+let presetOrigin = null;
 const drag = createPageDrag({
   element: puppet.canvas,
   container: stageEl,
   getHeadBox: currentHeadBox,
   getTransform: externalTransform,
-  onMove: (s) => puppet.canvas.classList.toggle('dragging', s.dragging),
+  onMove: (s) => {
+    if (presetOrigin) presetOrigin = s;
+    puppet.canvas.classList.toggle('dragging', s.dragging);
+  },
   onEnd: () => puppet.canvas.classList.remove('dragging'),
 });
 drag.reclamp();
 window.whaleDrag = drag;
+drag.bindGrip(puppet);
+
+// 网页预览不连接 Harness 的消息流。
+const bubbleEl = document.getElementById('bubble');
+const sampleBubble = createSpeechBubble(bubbleEl);
+const tryBubble = document.getElementById('tryBubble');
+let previewTimer;
+function placePreview() {
+  placePreviewBubble(bubbleEl, sampleBubble, drag.headRect(), stageEl.getBoundingClientRect());
+}
+function stopPreview() {
+  clearInterval(previewTimer);
+  previewTimer = null;
+  sampleBubble.update({ mode: 'clear' });
+  tryBubble.textContent = '试播对话气泡';
+}
+tryBubble.onclick = () => {
+  if (previewTimer) return stopPreview();
+  tryBubble.textContent = '停止试播';
+  bubbleEl.hidden = false;
+  placePreview();
+  sampleBubble.update({ mode: 'thinking' });
+  const text = '我想到啦！轻轻点一下呆毛，它会弹回来。抓住尾巴拖一拖，我还会跟着你晃起来哦！';
+  let n = -32;
+  previewTimer = setInterval(() => {
+    n++;
+    if (n > 0 && n <= text.length) sampleBubble.update({ mode: 'reply', text: text.slice(0,n) });
+    if (n >= text.length + 48) stopPreview();
+  }, 90);
+};
 const q = new URLSearchParams(location.search);
 const firstSize = [puppet.canvas.width, puppet.canvas.height];
 let inSequence = false;
+let inPreset = false;
 function puppetAction(fn) {
   if (ctl.sequence) ctl.stopSequence();
   fn();
@@ -179,22 +229,31 @@ for (const id of controls) {
 }
 document.getElementById('talk').onchange = (e) => ctl.setTalking(e.target.checked);
 document.getElementById('idle').onchange = (e) => ctl.setIdle(e.target.checked);
+document.getElementById('layeredInertia').onchange = e => { puppet.grip.layeredInertia = e.target.checked; };
 document.getElementById('autoblink').onchange = (e) => ctl.setAutoBlink(e.target.checked);
 document.getElementById('blink').onclick = () => ctl.blink();
 document.getElementById('classic').onchange = e => { puppet.classic = e.target.checked; };
-document.getElementById('reset').onclick = () => { puppet.press.reset(); puppet.classic = false; ctl.reset(); drag.reset(); };
+document.getElementById('reset').onclick = () => { stopPreview(); puppet.resetGrip(); puppet.press.reset(); puppet.classic = false; ctl.reset(); drag.reset(); };
 
 function refreshUI() {
   const s = ctl.getState();
   for (const key of controls) document.getElementById(key).value = s.params[key];
-  for (const [key, flag] of Object.entries({ idle: s.idle, talk: s.talking, autoblink: s.autoBlink, classic: puppet.classic })) {
+  for (const [key, flag] of Object.entries({ idle: s.idle, talk: s.talking, autoblink: s.autoBlink, classic: puppet.classic, layeredInertia: puppet.grip.layeredInertia })) {
     document.getElementById(key).checked = flag;
   }
-  if (Boolean(s.sequence) !== inSequence) {
+  const preset = Boolean(s.sequence?.clip.idlePreset);
+  if (preset && !inPreset) presetOrigin = drag.state();
+  if (Boolean(s.sequence) !== inSequence || preset !== inPreset) {
     inSequence = Boolean(s.sequence);
-    puppet.canvas.classList.toggle('sequence', inSequence);
-    [puppet.canvas.width, puppet.canvas.height] = inSequence ? [1600, 1000] : firstSize;
-    drag.reclamp();
+    inPreset = preset;
+    const custom = inSequence && !preset;
+    const cv = puppet.canvas;
+    // 只有导入的自定义片段使用动画室横屏构图。内置动作跟随当前待机显示比例。
+    puppet.setPresetPadding(preset, ...(custom ? [1600, 1000] : firstSize));
+    cv.classList.toggle('sequence', custom);
+    cv.classList.toggle('preset', preset);
+    cv.style.setProperty('--pad-width', cv.width / firstSize[0]);
+    cv.style.setProperty('--pad-height', cv.height / firstSize[1]);
   }
   sequenceError.hidden = true;
   document.getElementById('sequenceControls').hidden = !inSequence;
@@ -205,7 +264,9 @@ function refreshUI() {
   for (const b of document.querySelectorAll('button[data-group=expression]')) b.classList.toggle('active', !inSequence && b.dataset.id === s.expression);
   for (const b of document.querySelectorAll('button[data-group=view]')) b.classList.toggle('active', !inSequence && b.dataset.id === s.view);
   document.getElementById('state').textContent = JSON.stringify({ sequence: s.sequence?.clip.name, expression: s.expression, view: s.view, mouth: s.mouth, params: s.params, talking: s.talking, motion: s.motion?.name ?? null, transform: s.transform ?? null }, null, 1);
-  drag.reclamp();
+  if (presetOrigin) drag.setPosition(presetOrigin);
+  else drag.reclamp();
+  if (!preset) presetOrigin = null;
 }
 ctl.onChange(refreshUI);
 
@@ -266,7 +327,10 @@ if (q.get('bridge') !== '0' && !(hasPreset && q.get('bridge') !== '1')) {
         st.transform = nextT;
         // AI 把整体位移/旋转复位为 0 时，把拖动位移也复位回默认居中位置，避免之前为满足头部约束而暂存的拖动偏移残留。
         const wasTransformed = prevT.x !== 0 || prevT.y !== 0 || prevT.rotation !== 0;
-        if (wasTransformed && nextT.x === 0 && nextT.y === 0 && nextT.rotation === 0) drag.reset();
+        if (wasTransformed && nextT.x === 0 && nextT.y === 0 && nextT.rotation === 0) {
+          if (presetOrigin) presetOrigin = { x: 0, y: 0 };
+          drag.reset();
+        }
       }
       const now = ctl.now();
       st.blinkAt = s.blinkElapsed == null ? undefined : now - s.blinkElapsed;
@@ -292,6 +356,7 @@ const rigInfo = document.getElementById('rigInfo');
 const rigLabels = { mesh: '局部网格变形', canvas: '分层待机（Canvas 兼容模式）', classic: '旧版图层' };
 let lastDragViewKey = '';
 function updateTransport() {
+  if (previewTimer) placePreview();
   const label = rigLabels[puppet.lastDrawn?.renderer] ?? '单图姿态';
   if (rigInfo.textContent !== label) rigInfo.textContent = label;
   // 视角 / 单图动作切换后头部框会变，按新头部框重新夹取一次当前位置。

@@ -15,22 +15,75 @@
 <canvas id="c" width="720" height="1280" aria-label="鲸鱼娘桌面悬浮形象，可拖动，右键打开菜单"></canvas>
 <script type="module">
 import { WhalePuppet } from '../runtime/whale-puppet.mjs';
-import { HEAD_ANCHOR } from './stage.mjs';
+import { HEAD_ANCHOR, gripLayout } from './stage.mjs';
+import { canvasPixel } from '../runtime/head-press.mjs';
+import { FOOT_CENTER, GRIP_DISTANCE, fitLandingSwing, gripTransform, landingOffset } from '../runtime/grip.mjs';
+import { presetPadding } from '../src/pose-sequence.mjs';
 
 const canvas = document.getElementById('c');
+const puppet = new WhalePuppet(canvas, '../');
 const bridge = window.whaleDesktop;
 let layout = bridge.getLayout();
 let pending = null;
+let padded = false;
+let pad;
+let landed;
 
+// 尺寸与当前片段同步，不等异步窗口通知。窗口还在切换时也沿用同一个屏幕支点。
+function positionCanvas() {
+  const { baseWidth, baseHeight, canvasLeft, canvasTop, transform } = layout;
+  pad = padded ? presetPadding(baseWidth, baseHeight) : { x: 0, y: 0 };
+  canvas.style.width = `${baseWidth + 2 * pad.x}px`;
+  canvas.style.height = `${baseHeight + 2 * pad.y}px`;
+  canvas.style.left = `${canvasLeft - pad.x}px`;
+  canvas.style.top = `${canvasTop - pad.y}px`;
+  canvas.style.transformOrigin = `${pad.x + HEAD_ANCHOR.x * baseWidth}px ${pad.y + HEAD_ANCHOR.y * baseHeight}px`;
+  applyGrip(puppet.gripFrame);
+}
+function workArea() {
+  return { x:screen.availLeft-window.screenX, y:screen.availTop-window.screenY,
+    width:screen.availWidth,height:screen.availHeight };
+}
+function applyGrip(g) {
+  const rotation = layout.transform.rotation;
+  if (!layout.grip || padded || g?.dragged) landed = null;
+  if (landed) {
+    canvas.style.transform = `translate(${landed.x}px,${landed.y}px) rotate(${rotation}deg)`;
+    return;
+  }
+  if (!g?.dragged || !layout.grip || padded) {
+    canvas.style.transform = rotation ? `rotate(${rotation}deg)` : 'none';
+    return;
+  }
+  const area = workArea();
+  const project = frame => gripTransform(frame, { x:HEAD_ANCHOR.x*1152, y:HEAD_ANCHOR.y*2048 }, layout.baseWidth, rotation);
+  fitLandingSwing(g, candidate => {
+    const extra = project(candidate);
+    const at = gripLayout(layout,extra,area);
+    return at.x===extra.x && at.y===extra.y;
+  });
+  const extra = project(g);
+  const at = gripLayout(layout,extra,area);
+  g.screenOffset = [at.x-extra.x,at.y-extra.y];
+  canvas.style.transform = `translate(${at.x}px,${at.y}px) rotate(${at.rotation}deg)`;
+  bridge.gripHead(at.head);
+}
+puppet.gripFloor = () => screen.availTop+screen.availHeight-window.screenY-layout.canvasTop
+  - layout.baseHeight*FOOT_CENTER[1]/2048-8;
+puppet.onGripFrame = (g,landing) => {
+  // 缩窗前保持落脚的最后一帧，等新窗口接管这段平移后再去掉 CSS 位移。
+  if (landing && layout.grip) {
+    const extra = landingOffset(landing,layout.baseWidth,layout.transform.rotation);
+    const {x,y} = gripLayout(layout,{...extra,rotation:0},workArea());
+    landed = {x:Math.round(x), y:Math.round(y)};
+  }
+  applyGrip(g);
+  if (!g) bridge.gripEnd(landed);
+};
 function setCanvasLayout(next) {
-  const { baseWidth, baseHeight, canvasLeft, canvasTop, transform } = next;
   layout = next;
-  canvas.style.width = `${baseWidth}px`;
-  canvas.style.height = `${baseHeight}px`;
-  canvas.style.left = `${canvasLeft}px`;
-  canvas.style.top = `${canvasTop}px`;
-  canvas.style.transformOrigin = `${HEAD_ANCHOR.x * baseWidth}px ${HEAD_ANCHOR.y * baseHeight}px`;
-  canvas.style.transform = transform.rotation ? `rotate(${transform.rotation}deg)` : 'none';
+  positionCanvas();
+  const { transform } = next;
   window.whaleDesktopTransform = {
     requested: { ...transform }, applied: { rotation: transform.rotation }, layout,
   };
@@ -56,7 +109,6 @@ window.addEventListener('resize', () => {
   if (next) onStageLayout(next);
 });
 
-const puppet = new WhalePuppet(canvas, '../');
 await puppet.load();
 window.whale = puppet;
 const ctl = puppet.controller;
@@ -82,7 +134,13 @@ function requestTransform() {
   queueMicrotask(() => {
     queued = false;
     const s = ctl.getState();
-    const t = { ...s.transform, view: s.view, sequence: Boolean(s.sequence) };
+    const preset = s.sequence?.clip.idlePreset;
+    if (padded !== Boolean(preset)) {
+      padded = Boolean(preset);
+      puppet.setPresetPadding(padded);
+      positionCanvas();
+    }
+    const t = { ...s.transform, view: s.view, sequence: Boolean(s.sequence), preset };
     const key = JSON.stringify(t);
     if (key === lastSentKey) return;
     lastSentKey = key;
@@ -93,22 +151,24 @@ function requestTransform() {
 // ---------- 左键拖动整个窗口（超过 4px 才算拖动，保留点头部回弹） ----------
 let press = null;
 let dragging = false;
-const THRESHOLD = 4;
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || e.isPrimary === false || press) return;
   press = { id: e.pointerId, x: e.screenX, y: e.screenY };
   dragging = false;
   try { canvas.setPointerCapture(e.pointerId); } catch {}
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!press || e.pointerId !== press.id || dragging) return;
-  if (Math.hypot(e.screenX - press.x, e.screenY - press.y) <= THRESHOLD) return;
+  if (Math.hypot(e.screenX - press.x, e.screenY - press.y) <= GRIP_DISTANCE) return;
   dragging = true;
   canvas.classList.add('dragging');
-  if (bridge) bridge.dragStart();
+  const s = puppet.grip.state;
+  if (bridge) bridge.dragStart({ startX:press.x, startY:press.y,
+    ...(s?.held && s.dragged ? { part:s.part, x:s.hit.x, y:s.hit.y,
+      dx:s.anchor[0]-s.hit.x, dy:s.anchor[1]-s.hit.y } : {}) });
 });
 function endPointer(e) {
-  if (!press) return;
+  if (!press || e.pointerId !== press.id) return;
   if (dragging) {
     dragging = false;
     canvas.classList.remove('dragging');
@@ -119,6 +179,7 @@ function endPointer(e) {
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
 window.addEventListener('blur', () => {
   if (dragging) {
     dragging = false;
@@ -158,6 +219,9 @@ if (bridge) {
   bridge.onAction((action) => {
     if (!action || typeof action !== 'object') return;
     switch (action.type) {
+      case 'layered-inertia':
+        puppet.grip.layeredInertia = action.value === true;
+        return;
       case 'expression':
         if (ctl.sequence) ctl.stopSequence();
         try { ctl.setExpression(action.value); } catch (err) { console.warn('setExpression 失败', err); }
@@ -178,6 +242,8 @@ if (bridge) {
       case 'reset':
         try {
           puppet.press.reset();
+          puppet.resetGrip();
+          bridge.gripEnd();
           puppet.classic = false;
           ctl.reset();
         } catch (err) { console.warn('reset 失败', err); }
@@ -200,18 +266,12 @@ ctl.onChange(() => {
 let acceptingMouse = null;
 function updateMouseHit(clientX, clientY) {
   if (!bridge?.setIgnoreMouse) return;
-  if (dragging) { if (acceptingMouse !== true) { acceptingMouse = true; bridge.setIgnoreMouse(false); } return; }
+  if (press || dragging) { if (acceptingMouse !== true) { acceptingMouse = true; bridge.setIgnoreMouse(false); } return; }
   let hit = false;
   try {
-    const lw = canvas.clientWidth || layout.baseWidth, lh = canvas.clientHeight || layout.baseHeight;
-    const lx = canvas.offsetLeft, ly = canvas.offsetTop;
-    const ax = lx + HEAD_ANCHOR.x * lw, ay = ly + HEAD_ANCHOR.y * lh;
-    const rot = layout.transform.rotation * Math.PI / 180;
-    const dx = clientX - ax, dy = clientY - ay;
-    const rx = ax + dx * Math.cos(-rot) - dy * Math.sin(-rot);
-    const ry = ay + dx * Math.sin(-rot) + dy * Math.cos(-rot);
-    const px = Math.floor((rx - lx) / lw * canvas.width), py = Math.floor((ry - ly) / lh * canvas.height);
-    if (clientX >= 0 && clientY >= 0 && px >= 0 && py >= 0 && px < canvas.width && py < canvas.height) {
+    const pixel = canvasPixel(canvas, clientX, clientY);
+    if (clientX >= 0 && clientY >= 0 && pixel) {
+      const [px,py] = pixel.map(Math.floor);
       const ctx = canvas.getContext('2d');
       const data = ctx.getImageData(px, py, 1, 1).data;
       hit = data[3] > 24;
@@ -252,8 +312,10 @@ if (bridgeUrl) {
         if (s.sequence) {
           try {
             const cur = ctl.getState().sequence;
-            // 同名的远端动画也要接管播放器，保留 MCP 指定的循环与暂停行为。
-            if (menuPlayer || !cur || cur.clip?.name !== s.sequence.clip?.name) ctl.playSequence(s.sequence.clip);
+            // 同名片段也可能切换预设和自定义构图，或更改倍率、循环与速度。
+            if (menuPlayer || !cur || JSON.stringify(cur.clip) !== JSON.stringify(s.sequence.clip)) {
+              ctl.playSequence(s.sequence.clip);
+            }
             if (s.sequence.playing) ctl.resumeSequence(); else ctl.pauseSequence();
             ctl.seekSequence(s.sequence.position || 0);
           } catch {}

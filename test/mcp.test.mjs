@@ -71,6 +71,11 @@ test('MCP --bridge：与插件控制桥共享状态', async t => {
   const seq = (await c.rpc('tools/call', { name: 'whale_play_sequence', arguments: { preset: 'tumble' } })).result;
   assert.equal(seq.structuredContent.sequence.playing, true);
   assert.equal(api.getState().sequence.clip.name, '空中翻转');
+  const { clip } = seq.structuredContent.sequence;
+  assert.equal(clip.idlePreset, 'tumble');
+  assert.equal(clip.frames[0].scale, 1);
+  assert.equal(clip.frames.at(-1).scale, 1);
+  assert.equal(clip.frames.at(-1).rotation, 360);
   api.pauseSequence();
   api.seekSequence(900);
   const paused = (await c.rpc('tools/call', { name: 'whale_get_state', arguments: {} })).result;

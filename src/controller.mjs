@@ -21,6 +21,30 @@ export const PARAM_SPEC = {
 // 原素材已有的表情：默认（ω 嘴）、闭眼、说话（张嘴）
 export const ORIGINAL_EXPRESSIONS = new Set(['neutral', 'blink', 'talk_open']);
 
+// 动画室在横屏舞台上编排，预设的起始倍率各不相同。只在木偶播放内置预设时
+// 换算一次。控制桥转发的是完整片段，接收端保留坐标系，不再按首帧重复换算。
+function playbackClip(input, model) {
+  const clip = normalizeSequence(input, model);
+  const idlePreset = typeof input === 'string' ? input : input.preset;
+  if (idlePreset === undefined) {
+    return typeof input.idlePreset === 'string' && Object.hasOwn(model.sequences ?? {}, input.idlePreset)
+      ? Object.freeze({ ...clip, idlePreset: input.idlePreset }) : clip;
+  }
+  const rest = clip.frames[0];
+  const frames = clip.frames.map((key, i) => {
+    const boundary = i === 0 || i === clip.frames.length - 1;
+    return Object.freeze({
+      ...key,
+      x: boundary ? 0 : key.x,
+      y: boundary ? 0 : key.y - rest.y,
+      scale: key.scale / rest.scale,
+      // 回到正立时保留整圈数，空翻的末帧仍为 360°。
+      rotation: boundary ? Math.round(key.rotation / 360) * 360 || 0 : key.rotation,
+    });
+  });
+  return Object.freeze({ ...clip, idlePreset, frames: Object.freeze(frames) });
+}
+
 export class WhaleController {
   constructor(model, options = {}) {
     this.model = model;
@@ -236,7 +260,7 @@ export class WhaleController {
   }
 
   playSequence(input) {
-    const clip = normalizeSequence(input, this.model);
+    const clip = playbackClip(input, this.model);
     this.state.motion = null;
     this.sequence = new PosePlayer(clip, () => this.now() * 1000);
     this.sequence.play();

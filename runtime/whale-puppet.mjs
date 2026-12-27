@@ -1,6 +1,7 @@
 // 鲸鱼娘分层木偶渲染器（Canvas 2D + 可选 WebGL 2 局部形变）。非官方 Cubism 运行时。
-import { drawPose, posePlacement } from '../src/pose-sequence.mjs';
+import { drawPlacedPose, posePlacement, presetPadding } from '../src/pose-sequence.mjs';
 import { HeadPress, squeeze } from './head-press.mjs';
+import { PartGrip } from './grip.mjs';
 import { WhaleController } from '../src/controller.mjs';
 
 import { IdleRig } from './idle-rig.mjs';
@@ -22,6 +23,34 @@ export function puppetFiles(model) {
   return [...files];
 }
 
+// 临时表情只在牵引期间参与合成。松手后直接显示当时控制器的最新表情和口型。
+const gripFaces = {
+  Ahoge: { eyes: null, mouth: 'open_wide', blush: 'soft', fx: ['sweat'] },
+  Tail: { eyes: 'squinch', mouth: 'wavy', blush: 'strong', fx: [] },
+};
+
+function drawSquinch(ctx) {
+  // 沿脸部本身的倾角画出两只紧紧眯起的眼睛，刘海照常在其上方绘制。
+  for (const [x,y,side] of [[450,858,1],[644,831,-1]]) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(-.135);
+    ctx.scale(side,1);
+    ctx.strokeStyle='#0e0910';
+    ctx.lineWidth=15;
+    ctx.lineCap='round';
+    ctx.lineJoin='round';
+    ctx.beginPath();
+    ctx.moveTo(-38,-33);
+    ctx.quadraticCurveTo(-9,-25,39,0);
+    ctx.quadraticCurveTo(-4,13,-40,31);
+    ctx.moveTo(28,0);
+    ctx.lineTo(-31,-1);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function mouthFrame(state, t) {
   if (state.mouthOverride) return state.mouthOverride;
   if (state.talking) {
@@ -32,8 +61,23 @@ function mouthFrame(state, t) {
   return state.mouth;
 }
 
+// 立姿与单图共用同一模型坐标系。每个视角自己的躯干支点落在正面的对应点，
+// 避免把带有偏心尾巴的整张 PNG 居中时，角色在切换瞬间上下或左右跳动。
+function idlePlacement(model, view, pose, W, H, unit) {
+  const [ax, ay] = view.anchor;
+  const [cx, cy] = model.views.front.anchor;
+  const { width, height } = model.canvas;
+  return {
+    ax, ay,
+    x: W / 2 + (cx - width / 2 + pose.x * width / 100) * unit,
+    y: H / 2 + (cy - height / 2 + pose.y * height / 100) * unit,
+    scale: unit * pose.scale, angle: pose.rotation * Math.PI / 180,
+  };
+}
+
 export class WhalePuppet {
   #irisCanvas = null;
+  #gripActive = false;
 
   constructor(canvas, baseUrl = '../') {
     this.canvas = canvas;
@@ -42,14 +86,33 @@ export class WhalePuppet {
     this.rig = null;
     this.classic = false;
     this.press = new HeadPress();
+    this.grip = new PartGrip();
+    this.gripFrame = null;
     this.headFrame = null;
     this.images = new Map();
     this.manualTime = null; // 截图/测试时可固定时间
+    this.padding = { x: 0, y: 0 };
+  }
+
+  // 保留逻辑画布尺寸，额外的像素只用来容纳伸出原窗口的部分。
+  setPresetPadding(enabled, w = this.canvas.width - 2 * this.padding.x, h = this.canvas.height - 2 * this.padding.y) {
+    const pad = enabled ? presetPadding(w, h) : { x: 0, y: 0 };
+    // Canvas 的位图尺寸是整数。先对两边的留白取整，确保反复切换不丢像素。
+    const x = Math.ceil(pad.x), y = Math.ceil(pad.y);
+    const width = w + 2 * x, height = h + 2 * y;
+    if (this.canvas.width === width && this.canvas.height === height &&
+        this.padding.x === x && this.padding.y === y) return;
+    this.padding = { x, y };
+    this.canvas.width = width;
+    this.canvas.height = height;
+    this.draw();
   }
 
   async load(bundle) {
     this.loaded = false;
     this.press.dispose();
+    this.grip.unbind?.();
+    this.resetGrip();
     this.headFrame = null;
     const model = bundle?.model ?? await (await fetch(this.baseUrl + 'runtime/model.json')).json();
     this.model = model;
@@ -75,18 +138,23 @@ export class WhalePuppet {
       catch (err) { console.warn('补画素材不可用，改用原图层', err); }
     }
     if (this.canvas.addEventListener) {
-      this.press.bind(this.canvas, () => this.headFrame, () => {
+      const animate = () => {
+        // 拖动已通知外层扩窗时，切换视角可能抢在第一帧之前。必须成对通知收回。
+        if (this.grip.state?.dragged) this.#gripActive = true;
         // 只手动绘制一帧的嵌入页面也可响应点击。已有渲染循环时直接共用。
         if (!this.raf && !this.pressRaf) {
           const update=()=>{
             this.pressRaf=null;
             if (!this.loaded || this.raf) return;
             this.draw();
-            if (this.press.active) this.pressRaf=requestAnimationFrame(update);
+            if (this.press.active || this.grip.state) this.pressRaf=requestAnimationFrame(update);
           };
           this.pressRaf=requestAnimationFrame(update);
         }
-      });
+      };
+      if (this.rig) this.grip.bind(this.canvas, (px,py) => this.pickGrip(px,py), animate,
+        () => this.controller.state.transform?.rotation ?? 0, () => this.gripFrame, () => this.gripFloor?.());
+      this.press.bind(this.canvas, () => this.grip.state?.held ? null : this.headFrame, animate);
     }
     this.loaded = true;
     return this;
@@ -107,11 +175,41 @@ export class WhalePuppet {
   dispose() {
     this.stop();
     this.press.dispose();
+    this.grip.unbind?.();
+    this.resetGrip();
     this.headFrame = null;
     this.rig?.dispose();
     this.rig = null;
     this.images.clear();
     this.loaded = false;
+  }
+
+  pickGrip(px,py) {
+    const m=this.headFrame?.matrix;
+    if (!m || this.classic || this.currentView !== 'front' || !this.rig || this.controller.sequence ||
+        this.lastDrawn?.renderer === 'classic' || this.controller.state.motion?.name === 'spin') return null;
+    const det=m.a*m.d-m.b*m.c;
+    if (!det) return null;
+    const x=((px-m.e)*m.d-(py-m.f)*m.c)/det;
+    const y=((py-m.f)*m.a-(px-m.e)*m.b)/det;
+    return this.rig.pickGrip(x,y);
+  }
+
+  resetGrip() {
+    this.grip.reset();
+    this.#placeGrip(null,true);
+  }
+
+  #placeGrip(g,reset = false) {
+    const wasDragging=this.#gripActive;
+    const landing=reset || g?.dragged ? undefined : this.gripFrame?.landing;
+    this.#gripActive=Boolean(g?.dragged);
+    if (g?.dragged) {
+      g.point=this.rig.gripPoint(g.hit);
+      if (!g.pivot) g.anchor=g.anchor.map((value,i)=>g.point[i]+(value-g.point[i])*g.follow);
+    }
+    this.gripFrame=g;
+    if (g?.dragged || wasDragging) this.onGripFrame?.(g?.dragged ? g : null,landing);
   }
 
   #blinkAmount(t, state) {
@@ -152,18 +250,23 @@ export class WhalePuppet {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const state = this.controller.getState();
+    if ((this.grip.state || this.gripFrame) && (state.sequence || state.view !== 'front' ||
+        state.motion?.name === 'spin' || this.classic || !this.rig)) this.resetGrip();
     const t = this.time();
     const model = this.model;
+    const s = Math.min((W - 2 * this.padding.x) / model.canvas.width, (H - 2 * this.padding.y) / model.canvas.height);
     // 姿态序列始终直接绘制整图，包括 front.png。这里不叠加木偶、呼吸或嘴型。
     if (state.sequence) {
       const pose = state.sequence.sample;
       const view = model.views[pose.view];
-      const placement = posePlacement(view, pose, W, H);
+      const placement = state.sequence.clip.idlePreset
+        ? idlePlacement(model, view, pose, W, H, s)
+        : posePlacement(view, pose, W, H);
       const { x, y, angle, scale, ay } = placement;
       const foot = (1733-ay)*scale;
       squeeze(ctx, amount, x-Math.sin(angle)*foot, y+Math.cos(angle)*foot, angle);
       this.headFrame={view:pose.view,matrix:ctx.getTransform?.(),placement,flip:pose.flip};
-      drawPose(ctx, this.images.get(view.file), view, pose, W, H);
+      drawPlacedPose(ctx, this.images.get(view.file), pose, placement);
       this.currentView = pose.view;
       this.lastDrawn = { view: pose.view, t, frame: pose.index, position: state.sequence.position };
       return;
@@ -173,8 +276,7 @@ export class WhalePuppet {
     this.currentView = view;
 
     // 适配画布：以模型 1152x2048 为坐标
-    const s = Math.min(W / 1152, H / 2048);
-    ctx.setTransform(s, 0, 0, s, (W - 1152 * s) / 2, (H - 2048 * s) / 2);
+    ctx.setTransform(s, 0, 0, s, (W - model.canvas.width * s) / 2, (H - model.canvas.height * s) / 2);
 
     const idle = state.idle;
     const breath = idle ? Math.sin(t * 1.6) * state.params.breath : 0;
@@ -199,14 +301,17 @@ export class WhalePuppet {
     // 摆尾调到 150% 时，尾尖比默认姿态更靠近画布右边。逐步留出约 6 px。
     const extraSwing = idle && this.rig && !this.classic ? Math.max(0, (p.tailSway ?? 1)*p.breath-1) : 0;
     squeeze(ctx, amount, 547, 1733+mo.bodyY, 0, .05-.02*extraSwing);
-    const lookX = p.lookX, lookY = p.lookY;
-    const blink = this.#blinkAmount(t, state);
-    const expr = model.expressions[state.expression];
+    const grip = this.grip.sample(performance.now());
+    if (grip) mo.grip = grip;
+    const reaction = grip?.reaction && gripFaces[grip.part];
+    const lookX = reaction ? 0 : p.lookX, lookY = reaction ? 1 : p.lookY;
+    const blink = reaction ? 0 : this.#blinkAmount(t, state);
+    const expr = reaction || model.expressions[state.expression];
     // 固定眼型优先。眼睑、眼眶和虹膜总是从同一帧取，避免叠画默认黑边。
     const eyes = expr.eyes ?? model.blinkFrames.find((frame) => blink > frame.above)?.eyes;
     const openSide = eyes === 'wink_l' ? 'R' : eyes === 'wink_r' ? 'L' : null;
 
-    const frame = { state, expr, eyes, openSide, lookX, lookY, t, mouth: mouthFrame(state, t) };
+    const frame = { state, expr, eyes, openSide, lookX, lookY, t, mouth: reaction ? expr.mouth : mouthFrame(state, t) };
     if (this.rig && !this.classic) {
       // 只在素材或目光改变时刷新眼、口贴图，呼吸本身无需每帧重画静态表情。
       const keys = {
@@ -225,6 +330,7 @@ export class WhalePuppet {
       });
       this.headFrame={view,matrix:ctx.getTransform?.(),head:this.rig.head};
       this.lastDrawn = { view, t, blink, eyes, mouth: frame.mouth, renderer };
+      this.#placeGrip(grip);
       return;
     }
     const groupTransform = (g) => {
@@ -309,6 +415,7 @@ export class WhalePuppet {
         if (!eyes || layer.side === openSide) ctx.drawImage(this.#img(layer.file), 0, 0);
         break;
       case 'eyes':
+        if (eyes === 'squinch') { drawSquinch(ctx); break; }
         if (eyes) {
           const iris = this.model.eyeIris[eyes];
           if (iris) this.#drawIris(iris, c, ctx);

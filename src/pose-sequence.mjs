@@ -156,6 +156,11 @@ export class PosePlayer {
   }
 }
 
+// 预设的透明留白只供横移、翻转和靠近镜头使用，不参与待机倍率和位移的计算。
+export function presetPadding(width, height) {
+  return { x: width / 3, y: height / 16 };
+}
+
 // Anchor is on the visible body rather than the entire PNG (including its tail).
 export function posePlacement(view, pose, width, height) {
   const [ax, ay] = view.anchor ?? [576, 1066];
@@ -165,7 +170,10 @@ export function posePlacement(view, pose, width, height) {
 }
 
 export function drawPose(ctx, image, view, pose, width, height) {
-  const p = posePlacement(view, pose, width, height);
+  drawPlacedPose(ctx, image, pose, posePlacement(view, pose, width, height));
+}
+
+export function drawPlacedPose(ctx, image, pose, p) {
   ctx.save();
   ctx.translate(p.x, p.y);
   if (p.angle) ctx.rotate(p.angle);

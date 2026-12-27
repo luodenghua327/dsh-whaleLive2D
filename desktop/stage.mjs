@@ -1,6 +1,8 @@
 // 桌面几何统一用 DIP。主进程先算出目标画布和头部，再一次性提交窗口位置与尺寸。
-import { FRONT_HEAD_BOX, WHOLE_BOX, headBoxFromArea, headRect } from '../demo/page-drag.mjs';
+import { MODEL_SIZE, FRONT_HEAD_BOX, WHOLE_BOX, headBoxFromArea, presetHeadBox, headRect } from '../demo/page-drag.mjs';
 import { HEAD_AREAS } from '../runtime/head-press.mjs';
+import { BODY_CENTER, SWING_DEGREES } from '../runtime/grip.mjs';
+import { presetPadding } from '../src/pose-sequence.mjs';
 import { clamp, normalizeTransform, rotatePoint } from '../src/transform-bounds.mjs';
 
 export const HEAD_ANCHOR = Object.freeze({
@@ -8,7 +10,8 @@ export const HEAD_ANCHOR = Object.freeze({
   y: (FRONT_HEAD_BOX.top + FRONT_HEAD_BOX.bottom) / 2,
 });
 
-export function headBoxForPose(view = 'front', sequence = false) {
+export function headBoxForPose(view = 'front', sequence = false, preset) {
+  if (preset) return presetHeadBox(preset);
   if (sequence) return WHOLE_BOX;
   return view === 'front' ? FRONT_HEAD_BOX : headBoxFromArea(HEAD_AREAS[view]);
 }
@@ -21,19 +24,26 @@ function rotatedBox(box, ax, ay, angle) {
   return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
 }
 
-export function computeTransformStage(base, input, headBox = FRONT_HEAD_BOX) {
+function canvasRect({ width, height }, padded) {
+  const { x, y } = padded ? presetPadding(width, height) : { x: 0, y: 0 };
+  return { left: -x, top: -y, right: width + x, bottom: height + y, width: width + 2 * x, height: height + 2 * y };
+}
+
+export function computeTransformStage(base, input, headBox = FRONT_HEAD_BOX, padded = false) {
   const transform = normalizeTransform(input);
   const { width, height } = base;
   const ax = HEAD_ANCHOR.x * width, ay = HEAD_ANCHOR.y * height;
-  const body = rotatedBox({ left: 0, top: 0, right: width, bottom: height }, ax, ay, transform.rotation);
+  // 额外透明区域随画布一起转动。基准位置、头部旋转中心和百分比位移始终使用待机尺寸。
+  const canvas = canvasRect(base, padded);
+  const body = rotatedBox(canvas, ax, ay, transform.rotation);
   const rw = body.right - body.left, rh = body.bottom - body.top;
   const stageWidth = Math.ceil(rw - 1e-6), stageHeight = Math.ceil(rh - 1e-6);
   const canvasLeft = Math.round((stageWidth - rw) / 2 - body.left);
   const canvasTop = Math.round((stageHeight - rh) / 2 - body.top);
-  const head = headRect({ left: 0, top: 0, width, height }, headBox, { width: 720, height: 1280 });
+  const head = headRect(canvas, headBox, canvasRect(MODEL_SIZE, padded));
   const box = rotatedBox(head, ax, ay, transform.rotation);
   return {
-    baseWidth: width, baseHeight: height, stageWidth, stageHeight, canvasLeft, canvasTop, transform,
+    baseWidth: width, baseHeight: height, stageWidth, stageHeight, canvasLeft, canvasTop, transform, padded,
     desiredX: Math.round(base.x + transform.x * width / 100 - canvasLeft),
     desiredY: Math.round(base.y + transform.y * height / 100 - canvasTop),
     head: {
@@ -52,6 +62,59 @@ export function clampWithHead(x, y, head, workArea, dx = 0, dy = 0) {
     x: Math.round(clamp(x, Math.ceil(minX), Math.floor(maxX))),
     y: Math.round(clamp(y, Math.ceil(minY), Math.floor(maxY))),
   };
+}
+
+// 仅在揪住部位时扩一次窗。按抓点扫过整段摆角，覆盖头、尾、脚和松手后的惯性。
+// 画布和原来的头部锚点一起平移，不改变基础倍率，不逐帧 resize。
+export function expandGripStage(stage, grip) {
+  const { baseWidth:w, baseHeight:h, transform } = stage;
+  const unit = w / MODEL_SIZE.width, ax = HEAD_ANCHOR.x*w, ay = HEAD_ANCHOR.y*h;
+  const px = grip.x*unit, py = grip.y*unit;
+  const hair = grip.part === 'Ahoge';
+  // 回弹中改抓另一部位时，起点可能已经在原始画布外。计入偏移，连同回正路径一起覆盖。
+  const shift = rotatePoint((grip.dx ?? 0)*unit,(grip.dy ?? 0)*unit,0,0,transform.rotation);
+  let l = 0, r = stage.stageWidth, t = 0, b = stage.stageHeight;
+  // 模型范围含待机摆动及局部形变。另留抓点形变补偿、惯性和采样误差的空间。
+  const pad = Math.ceil(244*unit);
+  const sweep = hair && !grip.dx && !grip.dy ? SWING_DEGREES.Ahoge : SWING_DEGREES.Tail;
+  for (let deg=-sweep; deg<=sweep; deg+=2) {
+    for (const x of [0,1152]) for (const y of [236,1760]) {
+      const pt = rotatePoint(x*unit,y*unit,px,py,deg);
+      const dest = rotatePoint(pt.x,pt.y,ax,ay,transform.rotation);
+      const u = dest.x + stage.canvasLeft, v = dest.y + stage.canvasTop;
+      l = Math.min(l,Math.floor(u-pad+Math.min(0,shift.x)));
+      r = Math.max(r,Math.ceil(u+pad+Math.max(0,shift.x)));
+      t = Math.min(t,Math.floor(v-pad+Math.min(0,shift.y)));
+      b = Math.max(b,Math.ceil(v+pad+Math.max(0,shift.y)));
+    }
+    if (!hair) {
+      // 松尾后以悬挂时的重心为基准落脚。覆盖离手滑行、落脚后的反向摆角和发梢。
+      const center = rotatePoint(BODY_CENTER[0]*unit,BODY_CENTER[1]*unit,px,py,deg);
+      const dest = rotatePoint(center.x,center.y,ax,ay,transform.rotation);
+      const u = dest.x + stage.canvasLeft + shift.x, v = dest.y + stage.canvasTop + shift.y;
+      const reach = Math.ceil(1360*unit);
+      l = Math.min(l,Math.floor(u-reach));
+      r = Math.max(r,Math.ceil(u+reach));
+      t = Math.min(t,Math.floor(v-reach));
+      b = Math.max(b,Math.ceil(v+reach));
+    }
+  }
+  const head = stage.head;
+  return { ...stage, grip: true, stageWidth:r-l, stageHeight:b-t, desiredX:stage.desiredX+l, desiredY:stage.desiredY+t,
+    canvasLeft:stage.canvasLeft-l, canvasTop:stage.canvasTop-t,
+    head:{ left:head.left-l, right:head.right-l, top:head.top-t, bottom:head.bottom-t } };
+}
+
+export function gripLayout(stage, extra, workArea) {
+  const { baseWidth:w, baseHeight:h, canvasLeft, canvasTop } = stage;
+  const box = FRONT_HEAD_BOX;
+  const rotation = stage.transform.rotation + extra.rotation;
+  const rect = rotatedBox({left:box.left*w,right:box.right*w,top:box.top*h,bottom:box.bottom*h},
+    HEAD_ANCHOR.x*w, HEAD_ANCHOR.y*h, rotation);
+  const x = clamp(extra.x,workArea.x-canvasLeft-rect.left,workArea.x+workArea.width-canvasLeft-rect.right);
+  const y = clamp(extra.y,workArea.y-canvasTop-rect.top,workArea.y+workArea.height-canvasTop-rect.bottom);
+  return { x,y,rotation,head:{ left:rect.left+canvasLeft+x, right:rect.right+canvasLeft+x,
+    top:rect.top+canvasTop+y, bottom:rect.bottom+canvasTop+y } };
 }
 
 // Windows 对负数半像素向远离 0 的方向取整。原生窗口和 ImageView 分别取整，

@@ -22,7 +22,7 @@ for (const file of puppetFiles(model)) {
 // 内联后所有文件共用一个模块作用域：transform-bounds 的 clamp 与 runtime/idle-pose.mjs 的 clamp 同名，
 // 故仅在内联副本里把前者改名为 clampTransform（源文件导出名保持 clamp，desktop/stage.mjs 等照常 import）。
 const files = ['src/pose-sequence.mjs','src/transform-bounds.mjs','src/controller.mjs','runtime/idle-pose.mjs',
-  'runtime/idle-rig.mjs','runtime/head-press.mjs','runtime/whale-puppet.mjs','demo/idle.mjs'];
+  'runtime/idle-rig.mjs','runtime/head-press.mjs','runtime/grip.mjs','runtime/whale-puppet.mjs','demo/idle.mjs'];
 const code = (await Promise.all(files.map(async (f) => {
   let s = await read(f);
   s = s.replace(/^import .*?;\s*$/gm,'').replace(/^export /gm,'');
