@@ -16,9 +16,16 @@
 <script type="module">
 import { WhalePuppet } from '../runtime/whale-puppet.mjs';
 import { HEAD_ANCHOR, gripLayout } from './stage.mjs';
-import { canvasPixel } from '../runtime/head-press.mjs';
-import { FOOT_CENTER, GRIP_DISTANCE, fitLandingSwing, gripTransform, landingOffset } from '../runtime/grip.mjs';
+import { createFrameClock } from './frame-clock.mjs';
+import { bindDesktopPointer, createInputRegion } from './input-region.mjs';
+import { TUFT, dockCut } from './window-dock.mjs';
+import { FOOT_CENTER, fitLandingSwing, gripTransform, landingOffset } from '../runtime/grip.mjs';
 import { presetPadding } from '../src/pose-sequence.mjs';
+import {
+  createAppearanceTracker, beginAppearanceSession, suspendAppearanceSession, ackAppearance, planAppearanceSync,
+  clearPendingAppearance, takePendingAppearance,
+  createRemoteMotionTracker, planRemoteMotion,
+} from './pet-sync.mjs';
 
 const canvas = document.getElementById('c');
 const puppet = new WhalePuppet(canvas, '../');
@@ -28,6 +35,10 @@ let pending = null;
 let padded = false;
 let pad;
 let landed;
+let input;
+let pointer;
+// 外观同步：期望值（SSE 目标）/ 在途请求 / 主进程已确认的实际值分开记录；握手完成前不接收 SSE 外观字段。
+const appearanceSync = createAppearanceTracker();
 
 // 尺寸与当前片段同步，不等异步窗口通知。窗口还在切换时也沿用同一个屏幕支点。
 function positionCanvas() {
@@ -81,8 +92,22 @@ puppet.onGripFrame = (g,landing) => {
   if (!g) bridge.gripEnd(landed);
 };
 function setCanvasLayout(next) {
+  const previous = layout.dock;
+  const previousCut = dockCut(layout.dockCut);
+  const cut = dockCut(next.dockCut);
   layout = next;
+  pointer?.stageChanged(previous, next.dock);
+  if (puppet.loaded && (previous !== next.dock || previousCut !== cut)) {
+    if (next.dock && previous !== next.dock) pinFront();
+    puppet.setDockPose(next.dock, cut, cut === TUFT);
+    if (previous === 'perch' && !next.dock && puppet.grip.state?.dragged) {
+      // 随着抓点把裙子、尾鳍和脚拉出来。牵引期间鼠标始终保持捕获。
+      canvas.animate([{ clipPath: 'inset(0 0 '+(100*(1-previousCut/2048))+'% 0)' }, { clipPath: 'inset(0 0 0% 0)' }],
+        { duration: 175, easing: 'ease-out' });
+    }
+  }
   positionCanvas();
+  input?.refresh(true);
   const { transform } = next;
   window.whaleDesktopTransform = {
     requested: { ...transform }, applied: { rotation: transform.rotation }, layout,
@@ -112,6 +137,18 @@ window.addEventListener('resize', () => {
 await puppet.load();
 window.whale = puppet;
 const ctl = puppet.controller;
+input = createInputRegion(puppet,bridge,() => layout);
+pointer = bindDesktopPointer(puppet,bridge,input);
+
+// 半身只使用正面分层。保留聊天表情、视线、口型和上身动作。
+function pinFront() {
+  if (ctl.sequence || ctl.state.view !== 'front') ctl.setView('front');
+  if (['spin','jump'].includes(ctl.state.motion?.name)) ctl.playMotion('idle');
+  const { x,y,rotation } = ctl.state.transform;
+  if (x || y || rotation) ctl.resetTransform();
+  if (padded) { padded = false; puppet.setPresetPadding(false); }
+}
+if (layout.dock) { pinFront(); puppet.setDockPose(layout.dock, dockCut(layout.dockCut), layout.dockCut === TUFT); }
 
 function snapshot() {
   const s = ctl.getState();
@@ -127,11 +164,16 @@ function reportState() {
 
 // 一次 SSE 会更新多个控制器字段，合并同一任务内的通知，避免发出新姿态配旧角度的中间状态。
 let lastSentKey = '';
+let lastPlayer = null;
 let queued = false;
+// 控制桥推送的动作同步：按「控制器实例 + motion.id」判断，普通断线重连不重复播放，桥重启后编号复用仍能识别新动作。
+const remoteMotion = createRemoteMotionTracker();
+let localMotion = false;
 function requestTransform() {
   if (queued) return;
   queued = true;
   queueMicrotask(() => {
+    if (layout.dock) pinFront();
     queued = false;
     const s = ctl.getState();
     const preset = s.sequence?.clip.idlePreset;
@@ -139,7 +181,12 @@ function requestTransform() {
       padded = Boolean(preset);
       puppet.setPresetPadding(padded);
       positionCanvas();
+    } else if (lastPlayer !== ctl.sequence) {
+      // 两段预设共用留白时也要同步首帧，避免新片段沿用上一帧的贴图与倍率。
+      puppet.draw();
     }
+    if (lastPlayer !== ctl.sequence) input.refresh();
+    lastPlayer = ctl.sequence;
     const t = { ...s.transform, view: s.view, sequence: Boolean(s.sequence), preset };
     const key = JSON.stringify(t);
     if (key === lastSentKey) return;
@@ -148,50 +195,10 @@ function requestTransform() {
   });
 }
 
-// ---------- 左键拖动整个窗口（超过 4px 才算拖动，保留点头部回弹） ----------
-let press = null;
-let dragging = false;
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || e.isPrimary === false || press) return;
-  press = { id: e.pointerId, x: e.screenX, y: e.screenY };
-  dragging = false;
-  try { canvas.setPointerCapture(e.pointerId); } catch {}
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (!press || e.pointerId !== press.id || dragging) return;
-  if (Math.hypot(e.screenX - press.x, e.screenY - press.y) <= GRIP_DISTANCE) return;
-  dragging = true;
-  canvas.classList.add('dragging');
-  const s = puppet.grip.state;
-  if (bridge) bridge.dragStart({ startX:press.x, startY:press.y,
-    ...(s?.held && s.dragged ? { part:s.part, x:s.hit.x, y:s.hit.y,
-      dx:s.anchor[0]-s.hit.x, dy:s.anchor[1]-s.hit.y } : {}) });
-});
-function endPointer(e) {
-  if (!press || e.pointerId !== press.id) return;
-  if (dragging) {
-    dragging = false;
-    canvas.classList.remove('dragging');
-    if (bridge) bridge.dragEnd();
-  }
-  press = null;
-  try { canvas.releasePointerCapture(e.pointerId); } catch {}
-}
-canvas.addEventListener('pointerup', endPointer);
-canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('lostpointercapture', endPointer);
-window.addEventListener('blur', () => {
-  if (dragging) {
-    dragging = false;
-    canvas.classList.remove('dragging');
-    if (bridge) bridge.dragEnd();
-  }
-  press = null;
-});
-
 // ---------- 右键菜单 ----------
 window.addEventListener('contextmenu', (e) => {
   e.preventDefault();
+  pointer.cancel();
   reportState();
   if (bridge) bridge.openMenu();
 });
@@ -222,12 +229,41 @@ if (bridge) {
       case 'layered-inertia':
         puppet.grip.layeredInertia = action.value === true;
         return;
+      case 'appearance': {
+        // 主进程下发的实际外观：canvas 整体透明度用 CSS opacity，鼠标穿透仍按画布原始 alpha 判定。
+        const v = action.value && typeof action.value === 'object' ? action.value : {};
+        const confirmed = {
+          opacity: Number.isFinite(v.opacity) ? v.opacity : (appearanceSync.confirmed?.opacity ?? 1),
+          size: Number.isFinite(v.size) ? v.size : (appearanceSync.confirmed?.size ?? layout.baseWidth),
+          dock: typeof v.dock === 'boolean' ? v.dock : (appearanceSync.confirmed?.dock ?? Boolean(layout.dock)),
+        };
+        const session = Number.isInteger(v.handshake) ? v.handshake : 0;
+        let pendingToSync = null;
+        if (v.live === true) {
+          if (!appearanceSync.live || appearanceSync.session !== session) {
+            // 握手成功放行：以主进程确认的实际值和本轮字段版本为基线；先取出握手最终阶段暂存的最新 SSE，
+            // 放行后立即按版本合并（旧默认值版本不高于基线会被忽略，新指令无需等待下一条 SSE）。
+            pendingToSync = takePendingAppearance(appearanceSync);
+            beginAppearanceSession(appearanceSync, confirmed, v.revs, session);
+          } else {
+            // 普通回执：仅更新已确认状态；最新请求 token 才结算对应字段的在途状态。
+            ackAppearance(appearanceSync, confirmed, Number.isInteger(v.requestToken) ? v.requestToken : null);
+          }
+        } else {
+          // 握手进行中/失败：只按主进程实际值显示；最新 SSE 暂存在 pendingState，只有放行且版本更新时才合并。
+          suspendAppearanceSession(appearanceSync, confirmed, session);
+        }
+        canvas.style.opacity = String(appearanceSync.confirmed.opacity);
+        if (pendingToSync) syncAppearanceState(pendingToSync);
+        return;
+      }
       case 'expression':
         if (ctl.sequence) ctl.stopSequence();
         try { ctl.setExpression(action.value); } catch (err) { console.warn('setExpression 失败', err); }
         break;
       case 'motion':
         if (ctl.sequence) ctl.stopSequence();
+        localMotion = true;
         try { ctl.playMotion(action.value); } catch (err) { console.warn('playMotion 失败', err); }
         break;
       case 'view':
@@ -262,54 +298,63 @@ ctl.onChange(() => {
   reportState();
 });
 
-// ---------- 透明区鼠标穿透：只有指针落在角色实体像素（或拖动中）时才接收鼠标，其余透明区域让桌面可点击 ----------
-let acceptingMouse = null;
-function updateMouseHit(clientX, clientY) {
-  if (!bridge?.setIgnoreMouse) return;
-  if (press || dragging) { if (acceptingMouse !== true) { acceptingMouse = true; bridge.setIgnoreMouse(false); } return; }
-  let hit = false;
-  try {
-    const pixel = canvasPixel(canvas, clientX, clientY);
-    if (clientX >= 0 && clientY >= 0 && pixel) {
-      const [px,py] = pixel.map(Math.floor);
-      const ctx = canvas.getContext('2d');
-      const data = ctx.getImageData(px, py, 1, 1).data;
-      hit = data[3] > 24;
-    }
-  } catch { hit = false; }
-  if (hit !== acceptingMouse) { acceptingMouse = hit; bridge.setIgnoreMouse(!hit); }
-}
-window.addEventListener('mousemove', (e) => updateMouseHit(e.clientX, e.clientY));
-canvas.addEventListener('pointerleave', () => { if (!dragging) updateMouseHit(-1, -1); });
-
 puppet.draw();
-puppet.start();
+input.refresh();
+puppet.start(createFrameClock(puppet,() => input.refresh()));
 requestTransform();
 
 // ---------- 本机控制桥（可选）：MCP / 网页桥共享状态，让聊天 AI 通过 MCP 实时控制桌面悬浮窗 ----------
 const q = new URLSearchParams(location.search);
 const bridgeUrl = q.get('bridge') || '';
 window.whaleDesktopBridge = { url: bridgeUrl, connected: false };
+// 所有外观字段都等主进程确认再显示，避免菜单刚选好的透明度被旧 SSE 短暂改回。
+// 逐字段保留期望/在途/已确认状态与字段版本号；新目标即使回到曾确认值，只要不同于最近下发值仍会下发，确保最后一条有效指令生效。
+function syncAppearanceState(s) {
+  const plan = planAppearanceSync(appearanceSync, s);
+  if (!plan.active) return;
+  // 有实际修改时版本与目标值同一条消息到达，防止旧外观带着新版本回传。
+  if (Object.keys(plan.patch).length) {
+    try { bridge.applyAppearance(plan.patch, plan.revs, plan.requestToken); } catch {}
+  } else if (plan.revsToForward) {
+    try { bridge.appearanceRevs?.(plan.revsToForward); } catch {}
+  }
+}
+
 if (bridgeUrl) {
   try {
-    const es = new EventSource(bridgeUrl.replace(/\/$/, '') + '/api/events');
-    es.onopen = () => { window.whaleDesktopBridge.connected = true; };
+    const es = new EventSource(bridgeUrl.replace(/\/$/, '') + '/api/events?client=desktop');
+    es.onopen = () => {
+      window.whaleDesktopBridge.connected = true;
+      // 首次连接或断线重连：清理上一条 SSE 遗留的握手期待处理状态并请主进程重新握手，
+      // 握手成功后以主进程确认的实际值与字段版本为基线，只合并版本更新的 SSE。
+      clearPendingAppearance(appearanceSync);
+      if (appearanceSync.live) suspendAppearanceSession(appearanceSync, appearanceSync.confirmed);
+      try { bridge.bridgeConnected?.(); } catch {}
+    };
     es.onerror = () => { window.whaleDesktopBridge.connected = false; };
     es.onmessage = (ev) => {
       try {
         const s = JSON.parse(ev.data);
         const st = ctl.state;
         if (st.expression !== s.expression) ctl.setExpression(s.expression);
-        if (st.view !== s.view) ctl.setView(s.view);
+        if (!layout.dock && st.view !== s.view) ctl.setView(s.view);
         if ((st.mouth ?? null) !== (s.mouthOverride ?? null)) ctl.setMouth(s.mouthOverride ?? 'auto');
         ctl.setParams(s.params || {});
         st.talking = !!s.talking; st.idle = s.idle !== false; st.autoBlink = s.autoBlink !== false;
-        if (s.transform) st.transform = { x: Number(s.transform.x) || 0, y: Number(s.transform.y) || 0, rotation: Number(s.transform.rotation) || 0 };
-        // 动作 / 序列由提示词触发的 MCP 控制回放
-        if (s.motion && (!st.motion || st.motion.name !== s.motion.name)) {
-          try { ctl.playMotion(s.motion.name); } catch {}
+        if (!layout.dock && s.transform) st.transform = { x: Number(s.transform.x) || 0, y: Number(s.transform.y) || 0, rotation: Number(s.transform.rotation) || 0 };
+        // 外观同步（含版本号，主进程负责应用/回传并由控制桥校验新旧）
+        syncAppearanceState(s);
+        // 动作 / 序列由提示词触发的 MCP 控制回放（支持单次动作自定义时长；控制器实例变化时动作编号重新计数）
+        const motionPlan = planRemoteMotion(remoteMotion, s);
+        if (motionPlan.play) {
+          if (!layout.dock || !['spin','jump'].includes(motionPlan.play.name)) {
+            localMotion = false;
+            try { ctl.playMotion(motionPlan.play.name, { durationMs: motionPlan.play.durationMs }); } catch {}
+          }
+        } else if (motionPlan.clear) {
+          if (!localMotion) { try { ctl.playMotion('idle'); } catch {} }
         }
-        if (s.sequence) {
+        if (!layout.dock && s.sequence) {
           try {
             const cur = ctl.getState().sequence;
             // 同名片段也可能切换预设和自定义构图，或更改倍率、循环与速度。

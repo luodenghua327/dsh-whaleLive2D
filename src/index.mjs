@@ -15,10 +15,11 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, extname, sep } from 'node:path';
-import { WhaleController, METHODS, PARAM_SPEC, TRANSFORM_SPEC } from './controller.mjs';
+import { WhaleController, METHODS, PARAM_SPEC, TRANSFORM_SPEC, OPACITY_SPEC, SIZE_SPEC, MOTION_DURATION_SPEC, APPEARANCE_SPEC } from './controller.mjs';
 import { ARGS_DESCRIPTION, METHOD_DESCRIPTION, TOOL_DESCRIPTION, interactionSection, renderForModel } from './ai-prompt.mjs';
 import { feature, FEATURE_SPECS, validateSpecs } from './feature.mjs';
 import { createDesktopManager, desktopSupported } from './desktop-manager.mjs';
+import { desktopUpdates } from './desktop-order.mjs';
 import { createAssistantBubbles } from './assistant-bubbles.mjs';
 import { evaluatePanelRequest, parseTrustedHosts } from './panel-guard.mjs';
 
@@ -62,21 +63,37 @@ export function loadModel() {
 export function createWhaleLive2d(options = {}) {
   const model = options.model ?? loadModel();
   const controller = new WhaleController(model, options);
+  const updateDesktop = desktopUpdates(controller);
   const enabled = options.enabled !== false;
   // 状态回执统一带分级标记（可选档）：凡是含 view/expression 的状态对象都补 feature。
   const mark = (r) => (r && typeof r === 'object' && !Array.isArray(r) && 'view' in r && 'expression' in r && !('feature' in r))
     ? { ...r, feature: feature('WHALE-LIVE2D', enabled, {}) }
     : r;
+  const APPEARANCE_METHODS = new Set(['getState', 'setOpacity', 'setSize', 'setDock', 'resetAppearance', 'reset']);
+  // 桌宠是否在运行 / 是否通过控制桥连接（SSE ?client=desktop）。未运行或断开时，外观设置仍会记录并在重连后生效。
+  const desktopStatus = () => {
+    let running = false;
+    try { running = Boolean(api.desktop?.status?.().running); } catch { /* ignore */ }
+    let connected = false;
+    try { connected = typeof api.bridgeDesktopConnected === 'function' ? Boolean(api.bridgeDesktopConnected()) : false; } catch { /* ignore */ }
+    return { running, connected };
+  };
+  const withDesktop = (method, result) => (APPEARANCE_METHODS.has(method) && result && typeof result === 'object' && !Array.isArray(result))
+    ? { ...result, desktop: desktopStatus() } : result;
   const api = {
     model,
     controller,
     methods: METHODS,
     paramSpec: PARAM_SPEC,
     transformSpec: TRANSFORM_SPEC,
-    invoke: (method, args) => mark(controller.invoke(method, args)),
+    opacitySpec: OPACITY_SPEC,
+    sizeSpec: SIZE_SPEC,
+    motionDurationSpec: MOTION_DURATION_SPEC,
+    appearanceSpec: APPEARANCE_SPEC,
+    invoke: (method, args) => withDesktop(method, mark(controller.invoke(method, args))),
     // 状态回执带统一分级标记（可选档）：字段固定 id/tier/optional/defaultEnabled/enabled。
     // toolRegistered 是诊断字段：真 dsh/cordis 里是否已成功登记 dsh-whale-live2d__invoke。
-    getState: () => ({ ...controller.getState(), feature: feature('WHALE-LIVE2D', enabled, {}), toolRegistered: Boolean(api.toolRegistered) }),
+    getState: () => ({ ...controller.getState(), feature: feature('WHALE-LIVE2D', enabled, {}), toolRegistered: Boolean(api.toolRegistered), desktop: desktopStatus() }),
     getFeature: () => feature('WHALE-LIVE2D', enabled, { bridgeEnabled: Boolean(api.bridge) }),
     listExpressions: () => controller.listExpressions(),
     listViews: () => controller.listViews(),
@@ -91,10 +108,17 @@ export function createWhaleLive2d(options = {}) {
     setTransform: (t) => mark(controller.setTransform(t)),
     nudgeTransform: (d) => mark(controller.nudgeTransform(d)),
     resetTransform: () => mark(controller.resetTransform()),
+    setOpacity: (opacity) => mark(withDesktop('setOpacity', controller.setOpacity(opacity))),
+    setSize: (size) => mark(withDesktop('setSize', controller.setSize(size))),
+    setDock: (enabled) => mark(withDesktop('setDock', controller.setDock(enabled))),
+    resetAppearance: () => mark(withDesktop('resetAppearance', controller.resetAppearance())),
+    /** 桌宠主进程启动握手与状态回传（控制桥 /api/desktop-state 使用，不属于 AI 方法表）。 */
+    helloDesktop: (state) => mark(controller.helloDesktop(state)),
+    syncDesktop: (state, revs) => mark(updateDesktop(state, revs)),
     blink: () => mark(controller.blink()),
     setAutoBlink: (on) => mark(controller.setAutoBlink(on)),
     setIdle: (on) => mark(controller.setIdle(on)),
-    playMotion: (n) => mark(controller.playMotion(n)),
+    playMotion: (n, options) => mark(controller.playMotion(n, options)),
     listSequences: () => controller.listSequences(),
     playSequence: (clip) => mark(controller.playSequence(clip)),
     pauseSequence: () => mark(controller.pauseSequence()),
@@ -159,10 +183,42 @@ export function startBridge(api, { port = 0, host = '127.0.0.1', fallback = 0 } 
       return;
     }
     if (url.pathname === '/api/events') {
+      const kind = url.searchParams.get('client') === 'desktop' ? 'desktop' : 'other';
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
       res.write(`data: ${JSON.stringify(api.getState())}\n\n`);
-      clients.add(res);
-      req.on('close', () => clients.delete(res));
+      const client = { res, kind };
+      clients.add(client);
+      req.on('close', () => clients.delete(client));
+      return;
+    }
+    if (url.pathname === '/api/desktop-state' && req.method === 'POST') {
+      let body = '';
+      let tooLarge = false;
+      for await (const chunk of req) {
+        if (tooLarge) continue;
+        body += chunk;
+        if (body.length > 16 * 1024) { tooLarge = true; body = ''; }
+      }
+      if (tooLarge) {
+        res.writeHead(413, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify({ ok: false, error: { code: 'payload_too_large' } }));
+        return;
+      }
+      try {
+        const state = JSON.parse(body || '{}');
+        const mode = state?.mode;
+        const result = mode === 'hello' ? api.helloDesktop(state) : mode === 'update' ? api.syncDesktop(state, state?.revs) : null;
+        if (!result) {
+          res.writeHead(400, { 'content-type': MIME['.json'] });
+          res.end(JSON.stringify({ ok: false, error: { code: 'bad_mode' } }));
+          return;
+        }
+        res.writeHead(200, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify({ ok: true, result: { instanceId: result.instanceId, opacity: result.opacity, size: result.size, dock: result.dock, appearanceRev: result.appearanceRev, desktop: result.desktop } }));
+      } catch (e) {
+        res.writeHead(400, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify({ ok: false, error: { code: e.code ?? 'error', message: e.message } }));
+      }
       return;
     }
     if (url.pathname === '/api/invoke' && req.method === 'POST') {
@@ -202,9 +258,11 @@ export function startBridge(api, { port = 0, host = '127.0.0.1', fallback = 0 } 
       res.writeHead(404); res.end('not found');
     }
   });
+  // 控制桥桌面连接状态：Electron 桌宠以 /api/events?client=desktop 订阅 SSE 即视为已连接。
+  api.bridgeDesktopConnected = () => [...clients].some((c) => c.kind === 'desktop');
   const off = api.onChange((state) => {
     const msg = `data: ${JSON.stringify(state)}\n\n`;
-    for (const c of clients) c.write(msg);
+    for (const c of clients) { try { c.res.write(msg); } catch { /* ignore */ } }
   });
   // 端口回退：端口被占用（EADDRINUSE）时顺延尝试下一个端口（最多 +fallback），
   // 避免热更新时旧实例的控制桥还没释放就把新实例的桥卡死；port=0 由系统分配，不回退。
@@ -220,9 +278,10 @@ export function startBridge(api, { port = 0, host = '127.0.0.1', fallback = 0 } 
         url: `http://${host}:${addr.port}/`,
         close: () => {
           try { off(); } catch { /* ignore */ }
-          for (const c of clients) { try { c.end(); } catch { /* ignore */ } }
+          for (const c of clients) { try { c.res.end(); } catch { /* ignore */ } }
           try { server.closeAllConnections?.(); } catch { /* ignore */ }
           try { server.close(); } catch { /* ignore */ }
+          if (!api.bridge || api.bridge.server === server) api.bridgeDesktopConnected = undefined;
         },
       });
     };

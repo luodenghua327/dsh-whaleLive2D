@@ -2,6 +2,7 @@
 export const EASES = Object.freeze({
   smooth: '平滑缓动', linear: '匀速', in: '加速', out: '减速', step: '定住后切换'
 });
+export const PLAYBACK_SPEED_SPEC = Object.freeze({ min: 0.1, max: 8 });
 
 function fail(message, code = 'bad_sequence') {
   throw Object.assign(new Error(message), { code });
@@ -57,7 +58,21 @@ export function normalizeSequence(input, model) {
       flip: flag(frame.flip ?? false, prefix + '水平翻转')
     });
   });
-  const speed = checkNumber(input.speed ?? source.speed ?? 1, '播放速度', .1, 4);
+  const total = frames.reduce((sum, frame) => sum + frame.duration, 0);
+  const rawDuration = input.duration ?? input.durationMs;
+  const hasSpeed = input.speed !== undefined;
+  let speed;
+  if (rawDuration !== undefined && rawDuration !== null) {
+    if (hasSpeed) fail('播放速度 speed 与总时长 duration 只能选一种', 'bad_duration');
+    const durationMs = typeof rawDuration === 'number' && Number.isFinite(rawDuration) ? Math.round(rawDuration) : NaN;
+    const minMs = Math.ceil(total / PLAYBACK_SPEED_SPEC.max), maxMs = Math.floor(total / PLAYBACK_SPEED_SPEC.min);
+    if (!Number.isFinite(durationMs) || durationMs < minMs || durationMs > maxMs) {
+      fail(`总时长 duration 需在 ${minMs}–${maxMs} 毫秒之间`, 'bad_duration');
+    }
+    speed = total / durationMs;
+  } else {
+    speed = checkNumber(input.speed ?? source.speed ?? 1, '播放速度', PLAYBACK_SPEED_SPEC.min, PLAYBACK_SPEED_SPEC.max);
+  }
   const loop = flag(input.loop ?? source.loop ?? false, '循环播放');
   return Object.freeze({ name, loop, speed, frames: Object.freeze(frames) });
 }

@@ -259,6 +259,7 @@ window.WHALE_IDLE={"model":{"name":"DeepSeek 鲸鱼娘 Q版 (v6)","canvas":{"wid
 const EASES = Object.freeze({
   smooth: '平滑缓动', linear: '匀速', in: '加速', out: '减速', step: '定住后切换'
 });
+const PLAYBACK_SPEED_SPEC = Object.freeze({ min: 0.1, max: 8 });
 
 function fail(message, code = 'bad_sequence') {
   throw Object.assign(new Error(message), { code });
@@ -314,7 +315,21 @@ function normalizeSequence(input, model) {
       flip: flag(frame.flip ?? false, prefix + '水平翻转')
     });
   });
-  const speed = checkNumber(input.speed ?? source.speed ?? 1, '播放速度', .1, 4);
+  const total = frames.reduce((sum, frame) => sum + frame.duration, 0);
+  const rawDuration = input.duration ?? input.durationMs;
+  const hasSpeed = input.speed !== undefined;
+  let speed;
+  if (rawDuration !== undefined && rawDuration !== null) {
+    if (hasSpeed) fail('播放速度 speed 与总时长 duration 只能选一种', 'bad_duration');
+    const durationMs = typeof rawDuration === 'number' && Number.isFinite(rawDuration) ? Math.round(rawDuration) : NaN;
+    const minMs = Math.ceil(total / PLAYBACK_SPEED_SPEC.max), maxMs = Math.floor(total / PLAYBACK_SPEED_SPEC.min);
+    if (!Number.isFinite(durationMs) || durationMs < minMs || durationMs > maxMs) {
+      fail(`总时长 duration 需在 ${minMs}–${maxMs} 毫秒之间`, 'bad_duration');
+    }
+    speed = total / durationMs;
+  } else {
+    speed = checkNumber(input.speed ?? source.speed ?? 1, '播放速度', PLAYBACK_SPEED_SPEC.min, PLAYBACK_SPEED_SPEC.max);
+  }
   const loop = flag(input.loop ?? source.loop ?? false, '循环播放');
   return Object.freeze({ name, loop, speed, frames: Object.freeze(frames) });
 }
@@ -568,6 +583,15 @@ function resolveTransformPixels({ stageRect, elementRect, headBox, intrinsic, tr
 
 { TRANSFORM_SPEC };
 
+// 桌面外观与吸附（AI 控制与桌面右键菜单共用同一份状态）。
+const OPACITY_SPEC = Object.freeze({ min: 0.2, max: 1, default: 1, desc: '整体透明度，0.2 最淡，1 不透明' });
+const SIZE_SPEC = Object.freeze({ min: 180, max: 640, default: 360, desc: '桌宠显示宽度（像素，1px 步进）' });
+const MOTION_DURATION_SPEC = Object.freeze({ min: 100, max: 10000, unit: 'ms', desc: '单次动作总时长（毫秒）' });
+const APPEARANCE_SPEC = Object.freeze({
+  opacity: OPACITY_SPEC, size: SIZE_SPEC, dock: Object.freeze({ default: false, desc: '是否开启窗口吸附' }),
+  motionDuration: MOTION_DURATION_SPEC,
+});
+
 const PARAM_SPEC = {
   lookX:     { min: -1, max: 1, desc: '视线/头部左右，-1 左，1 右' },
   lookY:     { min: -1, max: 1, desc: '视线/头部上下，-1 下，1 上' },
@@ -607,17 +631,34 @@ function playbackClip(input, model) {
   return Object.freeze({ ...clip, idlePreset, frames: Object.freeze(frames) });
 }
 
+let CONTROLLER_INSTANCE_SEQ = 0;
+
 class WhaleController {
   constructor(model, options = {}) {
     this.model = model;
     this.now = options.now ?? (() => Date.now() / 1000);
     this.listeners = new Set();
     this.revision = 0;
+    this.motionSeq = 0;
+    // 控制器实例标识：同一实例内 motion.id 单调递增；控制桥重启后新实例的 motion.id 会从 1 重新计数，
+    // 桌宠/演示页用实例标识 + motion.id 共同判断动作是否为新指令，避免重连误判或重复播放。
+    this.instanceId = typeof options.instanceId === 'string' && options.instanceId
+      ? options.instanceId
+      : `whale-${Date.now().toString(36)}-${++CONTROLLER_INSTANCE_SEQ}-${Math.random().toString(36).slice(2, 8)}`;
+    // 每个外观字段单独的版本号：桌宠回传必须带上它所确认的控制命令版本，避免在途旧值覆盖 AI 刚下达的新指令。
+    this.appearanceRev = { opacity: 1, size: 1, dock: 1 };
+    // 桌宠主进程只回填「AI 还没有明确设置过」的字段，避免启动握手覆盖 AI 在桌宠未启动时下达的指令。
+    this.desktopTouched = { opacity: false, size: false, dock: false };
     this.reset(false);
   }
 
   reset(notify = true) {
     this.sequence = null;
+    if (this.state) this.state.motion = null;
+    // 构造时未显式操作，允许桌宠握手回填持久化外观；显式 reset 视为用户/AI 的明确选择，
+    // 以默认外观覆盖桌宠旧设置，之后启动的桌宠不应再把旧值带回来。
+    this.desktopTouched = { opacity: notify, size: notify, dock: notify };
+    if (notify) for (const key of ['opacity', 'size', 'dock']) this.appearanceRev[key]++;
     this.state = {
       expression: 'neutral',
       view: 'front',
@@ -628,6 +669,10 @@ class WhaleController {
       idle: true,
       talking: false,
       motion: null,
+      // 桌宠外观与窗口吸附：默认不透明、360 宽、不吸附。
+      opacity: OPACITY_SPEC.default,
+      size: SIZE_SPEC.default,
+      dock: false,
       // 整体图像实时位移/旋转（画布宽高百分比 + 顺时针角度）；默认归零。
       transform: { ...ZERO_TRANSFORM },
     };
@@ -668,11 +713,12 @@ class WhaleController {
     if (m) {
       const elapsed = t - m.start;
       if (m.name !== 'idle' && elapsed > m.duration) { this.state.motion = null; }
-      else motion = { name: m.name, elapsed: Math.max(0, elapsed), duration: m.duration };
+      else motion = { id: m.id ?? 0, name: m.name, elapsed: Math.max(0, elapsed), duration: m.duration, durationMs: m.durationMs ?? Math.round(m.duration * 1000) };
     }
     const expr = this.model.expressions[this.state.expression];
     return {
       revision: this.revision,
+      instanceId: this.instanceId,
       expression: this.state.expression,
       expressionLabel: expr.label,
       view: this.state.view,
@@ -687,10 +733,125 @@ class WhaleController {
       idle: this.state.idle,
       talking: this.state.talking,
       motion,
+      opacity: this.state.opacity,
+      size: this.state.size,
+      dock: this.state.dock,
+      appearanceRev: { ...this.appearanceRev },
       transform: { ...this.state.transform },
       sequence: this.sequence?.read() ?? null,
       time: t,
     };
+  }
+
+  /** 以下 #check* 仅做严格校验，不修改状态；非法参数直接抛错，保留当前动作/外观。 */
+  #checkOpacity(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < OPACITY_SPEC.min || value > OPACITY_SPEC.max) {
+      this.#fail('bad_opacity', `透明度需为 ${OPACITY_SPEC.min}–${OPACITY_SPEC.max} 之间的数字`, { min: OPACITY_SPEC.min, max: OPACITY_SPEC.max });
+    }
+    return Math.round(value * 1000) / 1000;
+  }
+  #checkSize(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      this.#fail('bad_size', `显示大小需为 ${SIZE_SPEC.min}–${SIZE_SPEC.max} 像素的数字`, { min: SIZE_SPEC.min, max: SIZE_SPEC.max, unit: 'px' });
+    }
+    const rounded = Math.round(value);
+    if (rounded < SIZE_SPEC.min || rounded > SIZE_SPEC.max) {
+      this.#fail('bad_size', `显示大小需在 ${SIZE_SPEC.min}–${SIZE_SPEC.max} 像素之间`, { min: SIZE_SPEC.min, max: SIZE_SPEC.max, unit: 'px' });
+    }
+    return rounded;
+  }
+  #checkMotionDuration(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      this.#fail('bad_duration', `动作时长需为 ${MOTION_DURATION_SPEC.min}–${MOTION_DURATION_SPEC.max} 毫秒的数字`, { ...MOTION_DURATION_SPEC });
+    }
+    const ms = Math.round(value);
+    if (ms < MOTION_DURATION_SPEC.min || ms > MOTION_DURATION_SPEC.max) {
+      this.#fail('bad_duration', `动作时长需在 ${MOTION_DURATION_SPEC.min}–${MOTION_DURATION_SPEC.max} 毫秒之间`, { ...MOTION_DURATION_SPEC });
+    }
+    return ms;
+  }
+
+  setOpacity(value) {
+    this.state.opacity = this.#checkOpacity(value);
+    this.desktopTouched.opacity = true;
+    this.appearanceRev.opacity++;
+    this.#changed('setOpacity');
+    return this.getState();
+  }
+
+  setSize(value) {
+    this.state.size = this.#checkSize(value);
+    this.desktopTouched.size = true;
+    this.appearanceRev.size++;
+    this.#changed('setSize');
+    return this.getState();
+  }
+
+  setDock(enabled) {
+    if (typeof enabled !== 'boolean') this.#fail('bad_dock', '窗口吸附开关 enabled 需为布尔值 true 或 false');
+    this.state.dock = enabled;
+    this.desktopTouched.dock = true;
+    this.appearanceRev.dock++;
+    this.#changed('setDock');
+    return this.getState();
+  }
+
+  /** 恢复默认透明度（1）与默认显示宽度（360），不影响吸附、表情和动作。 */
+  resetAppearance() {
+    this.state.opacity = OPACITY_SPEC.default;
+    this.state.size = SIZE_SPEC.default;
+    this.desktopTouched.opacity = true;
+    this.desktopTouched.size = true;
+    this.appearanceRev.opacity++;
+    this.appearanceRev.size++;
+    this.#changed('resetAppearance');
+    return this.getState();
+  }
+
+  #hostAppearance(values) {
+    const out = {};
+    if (!values || typeof values !== 'object') return out;
+    try { if (values.opacity !== undefined) out.opacity = this.#checkOpacity(values.opacity); } catch {}
+    try { if (values.size !== undefined) out.size = this.#checkSize(values.size); } catch {}
+    if (typeof values.dock === 'boolean') out.dock = values.dock;
+    return out;
+  }
+
+  /** 桌宠进程启动握手：只采纳尚未被 AI 明确设置过的字段，返回合并后的状态供桌宠应用。 */
+  helloDesktop(values = {}) {
+    const host = this.#hostAppearance(values);
+    let changed = false;
+    for (const key of ['opacity', 'size', 'dock']) {
+      if (this.desktopTouched[key] || host[key] === undefined) continue;
+      if (this.state[key] !== host[key]) { this.state[key] = host[key]; this.appearanceRev[key]++; changed = true; }
+    }
+    if (changed) this.#changed('helloDesktop');
+    return this.getState();
+  }
+
+  /**
+   * 桌宠主进程回传实际状态（用户右键菜单操作、吸附自动结束、AI 指令被拒绝后的校正）。
+   * revs[key] 是本次回传所确认/基于的控制器版本：与控制器的当前版本不一致说明它是旧指令的在途回传，
+   * 跳过该字段避免覆盖更新的 AI 指令；不带 revs 的旧调用仍按普通回传处理。
+   */
+  syncDesktop(values = {}, revs = null) {
+    const host = this.#hostAppearance(values);
+    const versions = revs && typeof revs === 'object' ? revs : null;
+    let changed = false;
+    for (const key of ['opacity', 'size', 'dock']) {
+      if (host[key] === undefined) continue;
+      if (versions && Object.hasOwn(versions, key)) {
+        if (!Number.isInteger(versions[key]) || versions[key] !== this.appearanceRev[key]) continue;
+      }
+      if (this.state[key] !== host[key]) {
+        this.state[key] = host[key];
+        this.appearanceRev[key]++;
+        changed = true;
+      }
+      this.desktopTouched[key] = true;
+    }
+    if (changed) this.#changed('syncDesktop');
+    return this.getState();
   }
 
   setExpression(name) {
@@ -804,13 +965,24 @@ class WhaleController {
   setIdle(on) { this.state.idle = !!on; this.#changed('setIdle'); return this.getState(); }
   setTalking(on) { this.state.talking = !!on; this.#changed('setTalking'); return this.getState(); }
 
-  playMotion(name) {
+  playMotion(name, options = {}) {
     if (typeof name !== 'string' || !(name in this.model.motions)) {
       this.#fail('unknown_motion', `未知动作: ${name}`, { available: Object.keys(this.model.motions) });
     }
+    let durationMs = null;
+    if (typeof options === 'number') options = { durationMs: options };
+    if (options !== undefined && options !== null) {
+      if (typeof options !== 'object' || Array.isArray(options)) this.#fail('bad_duration', '动作时长参数需为毫秒数字或 { durationMs }');
+      const raw = options.durationMs ?? options.duration;
+      if (raw !== undefined && raw !== null) durationMs = this.#checkMotionDuration(raw);
+    }
     this.sequence = null;
+    this.motionSeq = (this.motionSeq || 0) + 1;
     if (name === 'idle') this.state.motion = null;
-    else this.state.motion = { name, start: this.now(), duration: this.model.motions[name].duration };
+    else {
+      const ms = durationMs ?? Math.round(this.model.motions[name].duration * 1000);
+      this.state.motion = { id: this.motionSeq, name, start: this.now(), duration: ms / 1000, durationMs: ms };
+    }
     this.#changed('playMotion');
     return this.getState();
   }
@@ -873,11 +1045,15 @@ class WhaleController {
       case 'setTransform': return this.setTransform(a.transform ?? a);
       case 'nudgeTransform': return this.nudgeTransform(a.transform ?? a);
       case 'resetTransform': return this.resetTransform();
+      case 'setOpacity': return this.setOpacity(a.opacity ?? a.value ?? a.alpha);
+      case 'setSize': return this.setSize(a.size ?? a.width);
+      case 'setDock': return this.setDock(a.enabled !== undefined ? a.enabled : a.on);
+      case 'resetAppearance': return this.resetAppearance();
       case 'blink': return this.blink();
       case 'setAutoBlink': return this.setAutoBlink(a.enabled ?? a.on ?? true);
       case 'setIdle': return this.setIdle(a.enabled ?? a.on ?? true);
       case 'setTalking': return this.setTalking(a.enabled ?? a.on ?? true);
-      case 'playMotion': return this.playMotion(a.name ?? a.motion);
+      case 'playMotion': return this.playMotion(a.name ?? a.motion, a);
       case 'listSequences': return this.listSequences();
       case 'playSequence': return this.playSequence(a);
       case 'pauseSequence': return this.pauseSequence();
@@ -890,7 +1066,7 @@ class WhaleController {
   }
 }
 
-const METHODS = ['getState', 'listExpressions', 'listViews', 'listMotions', 'listMouths', 'listParams', 'setExpression', 'setView', 'setMouth', 'setParams', 'lookAt', 'setTransform', 'nudgeTransform', 'resetTransform', 'blink', 'setAutoBlink', 'setIdle', 'setTalking', 'playMotion', 'listSequences', 'playSequence', 'pauseSequence', 'resumeSequence', 'seekSequence', 'stopSequence', 'reset'];
+const METHODS = ['getState', 'listExpressions', 'listViews', 'listMotions', 'listMouths', 'listParams', 'setExpression', 'setView', 'setMouth', 'setParams', 'lookAt', 'setOpacity', 'setSize', 'setDock', 'resetAppearance', 'setTransform', 'nudgeTransform', 'resetTransform', 'blink', 'setAutoBlink', 'setIdle', 'setTalking', 'playMotion', 'listSequences', 'playSequence', 'pauseSequence', 'resumeSequence', 'seekSequence', 'stopSequence', 'reset'];
 
 // 正面木偶的局部形变。所有坐标都在原画的 1152 × 2048 空间中。
 // 仅依赖给定的时间和控制量，暂停、跳转和离线采样不会依赖上一帧或帧率。
@@ -910,11 +1086,22 @@ function turn(x, y, cx, cy, r) {
 const IDLE_PERIOD = 18;
 // 四次呼吸配合五次眨眼。上下眼睑依次经过三档半睁，睁开比合上略慢。
 const BLINKS = [0, 3.6, 7.94, 11.15, 15.43];
+const BLINK_DURATION = .244;
+// 仅有自动眨眼的静止桌宠可直接等到下次合眼。正在眨眼时返回零。
+function untilIdleBlink(t) {
+  const phase = ((t % IDLE_PERIOD) + IDLE_PERIOD) % IDLE_PERIOD;
+  for (const at of BLINKS) {
+    if (phase < at) return at - phase;
+    if (phase <= at + BLINK_DURATION) return 0;
+  }
+  return IDLE_PERIOD - phase;
+}
+
 function idleBlink(t) {
   const phase = ((t % IDLE_PERIOD) + IDLE_PERIOD) % IDLE_PERIOD;
   for (const at of BLINKS) {
     const d = phase - at;
-    if (d < 0 || d > .244) continue;
+    if (d < 0 || d > BLINK_DURATION) continue;
     if (d < .061) return .55 * d/.061;
     if (d < .091) return .55 + .45 * (d-.061)/.03;
     if (d < .112) return 1;
@@ -942,6 +1129,7 @@ function makePose(t, state, motion = {}) {
   const sway = Math.min(1.16,hair);
   const hands = p.handSway ?? 1;
   const tailGain = p.tailSway ?? 1;
+  const liftOff = motion.lift ?? 0;
   const time = (t % IDLE_PERIOD) * 2 * PI / IDLE_PERIOD;
   const wave = (n, d=0) => gain * sin(time*n+d);
   const inhale = delay => gain * breathAt(t - delay);
@@ -1016,11 +1204,11 @@ function makePose(t, state, motion = {}) {
         const swing = sway*(mid*(1-end) + tip*end);
         // 以内外缘各自的弧线带出长度差。横向弯曲时稍稍收起发尾，避免拉长贴图。
         const trail = w*swing*(86+13*pull);
-        const tx = u + drag*bend + length*(1-length)*hair*follow.curl + headAngle*(y-1000)*w*.68 + trail;
+        const tx = u + drag*bend + length*(1-length)*hair*follow.curl + headAngle*(y-1000)*w*.68 + trail + side*w*liftOff*39;
         // 大幅甩动叠加侧身时，左发梢在最后 36 像素内逐渐收住，避免切断或挤平边缘网格。
         return [tx < 36 ? 36*Math.exp((tx-36)/36) : tx,
                 v + w*(hair*(5.3*lift + follow.tip) + headAngle*(547-x)*.65 - bob*.09)
-                  - trail*(swing*.13+side*.075)];
+                  - trail*(swing*.13+side*.075) - w*liftOff*52];
       }
       case 'Lock_L': case 'Lock_R': {
         const w = smooth(side>0 ? 916 : 930,side>0 ? 1036 : 1055,y);
@@ -1075,7 +1263,7 @@ function makePose(t, state, motion = {}) {
           return [u + w*(tailGain*(4.5*wave(3,-.84)+curl*tail*.33) + grip.pull*14 - Math.abs(grip.twist)*40*curl),
                   v + bob + w*(tailGain*(tail+curl*6*wave(5,.3))-bob*.14 + grip.twist*curl*18)];
         }
-        return [x + w*tailGain*(4.5*wave(3,-.84)+curl*tail*.33), y+bob+w*(tailGain*(tail+curl*6*wave(5,.3))-bob*.14)];
+        return [x + w*tailGain*(4.5*wave(3,-.84)+curl*tail*.33), y+bob+w*(tailGain*(tail+curl*6*wave(5,.3))-bob*.14-liftOff*65)];
       }
       case 'Skirt': case 'Apron': {
         const [u,v] = root(x,y);
@@ -1090,7 +1278,7 @@ function makePose(t, state, motion = {}) {
         const trail = (flat ? y-1200 : Math.max(0,y-1200))*bend;
         const rise = (x-547)*bend*.65*(flat ? 1 : smooth(1200,1360,y)) + .5*bend*trail;
         return [u+w*(cloth+4.3*flare*flareLift)+trail,
-                v-1.6*breath + w*(2.5*flare*cloth/6+1.4*lift)-rise];
+                v-1.6*breath + w*(2.5*flare*cloth/6+1.4*lift-38*liftOff*flare*flare)-rise];
       }
       case 'Bodice': case 'Bow': {
         const [u,v] = root(x,y);
@@ -1352,12 +1540,13 @@ class IdleRig {
       plane.version++;
     }
     const pose=makePose(t,state,motion);
+    const hidden = this.drawnHidden = motion.hidden ? new Set([...this.hidden, ...motion.hidden]) : this.hidden;
     this.drawnMeshes=null;
     this.head=pose.head;
     if (this.mode!=='canvas') {
       if (this.surface===undefined) this.#init();
       try {
-        if (this.surface?.draw(ctx,pose,this.hidden)) {
+        if (this.surface?.draw(ctx,pose,hidden)) {
           this.drawnMeshes=this.surface.meshes;
           return 'mesh';
         }
@@ -1367,7 +1556,7 @@ class IdleRig {
         console.warn('无法使用局部贴图，改用分层待机',err);
       }
     }
-    for(const l of this.layers) if(!this.hidden.has(l.id)) drawFlat(ctx,l,pose);
+    for(const l of this.layers) if(!hidden.has(l.id)) drawFlat(ctx,l,pose);
     return 'canvas';
   }
 
@@ -1376,7 +1565,7 @@ class IdleRig {
     // 按绘制顺序逆序遍历，只响应最上方实际可见的部位。遮住尾巴的长发和裙摆优先。
     for(let i=this.layers.length-1;i>=0;i--) {
       const {id,at:[left,top],size:[w,h],image,affine}=this.layers[i];
-      if(this.hidden.has(id)) continue;
+      if((this.drawnHidden ?? this.hidden).has(id)) continue;
       let source, position;
       if(this.drawnMeshes) {
         const hit=meshHit(this.drawnMeshes[i],x,y);
@@ -1544,7 +1733,7 @@ class HeadPress {
     this.start=now;
   }
 
-  bind(canvas, readFrame, onStart) {
+  bind(canvas, readFrame, onStart, defer) {
     this.bindings.get(canvas)?.();
     let probe;
     const alphaAt=(x,y)=>{
@@ -1568,6 +1757,7 @@ class HeadPress {
       if (!onHead(frame,x+(frame.cropX??0),y+(frame.cropY??0))) return;
       // 只在按下时读一个像素，避免逐帧读回显卡纹理。
       if (alphaAt(x,y)<32) return;
+      if (defer?.(event)) return;
       this.trigger(performance.now());
       onStart?.();
     };
@@ -1678,6 +1868,8 @@ class PartGrip {
 
   reset() {
     this.state = null;
+    // 外部中断手势（例如窗口隐藏）时可能收不到 pointerup，一并清除绑定中的指针。
+    this.releasePointer?.();
   }
 
   down(hit, x, y, unit, now, rotation = 0, frame) {
@@ -1884,6 +2076,12 @@ class PartGrip {
   bind(canvas, pick, animate, getRotation, getFrame, getFloor) {
     this.unbind?.();
     let pointer = null;
+    const release = this.releasePointer = () => {
+      if (pointer == null) return;
+      const id = pointer;
+      pointer = null;
+      try { canvas.releasePointerCapture(id); } catch {}
+    };
     const point = e => [e.screenX ?? e.clientX, e.screenY ?? e.clientY];
     const down = e => {
       if (e.button !== 0 || e.isPrimary === false || pointer != null) return;
@@ -1903,10 +2101,8 @@ class PartGrip {
     };
     const up = e => {
       if (pointer == null || (e.pointerId != null && e.pointerId !== pointer)) return;
-      const id = pointer;
-      pointer = null;
       this.up(performance.now(), e.type !== 'pointerup',getFrame?.(),getFloor?.());
-      try { canvas.releasePointerCapture(id); } catch {}
+      release();
       animate();
     };
     const events = { pointerdown:down, pointermove:move, pointerup:up, pointercancel:up, lostpointercapture:up };
@@ -1916,11 +2112,56 @@ class PartGrip {
       for (const [type, fn] of Object.entries(events)) canvas.removeEventListener(type, fn);
       globalThis.removeEventListener('blur', up);
       this.reset();
+      this.releasePointer = null;
     };
   }
 }
 
+// 木偶短动作的纯时间映射：progress 由单次调用自己的 duration 归一化，
+// 因此任意毫秒时长都会完整走完同一套曲线，结束后严格回到静止待机。
+const MOTION_VIEW_SEQUENCE = Object.freeze([
+  'front', 'turn_three_quarter_left', 'turn_side_left', 'turn_back_three_quarter',
+  'turn_back', 'turn_side_right', 'turn_three_quarter_right', 'front',
+]);
+
+function motionProgress(motion) {
+  const duration = Number.isFinite(motion?.duration) && motion.duration > 0 ? motion.duration : 0;
+  const elapsed = Number.isFinite(motion?.elapsed) ? motion.elapsed : 0;
+  if (!duration) return 0;
+  return Math.min(1, Math.max(0, elapsed / duration));
+}
+
+function motionOffsets(motion) {
+  const o = { headRot: 0, headX: 0, bodyY: 0, handR: 0, viewIndex: null, squash: 0 };
+  if (!motion || typeof motion.name !== 'string') return o;
+  const p = motionProgress(motion);
+  // 起点与终点直接返回零偏移，避免浮点残值让待机姿态抖动一帧。
+  if (p <= 0 || p >= 1) { if (motion.name === 'spin') o.viewIndex = 'front'; return o; }
+  switch (motion.name) {
+    case 'nod':
+      o.headRot = Math.sin(p * Math.PI * 4) * 0.06 * (1 - p);
+      o.headY = Math.abs(Math.sin(p * Math.PI * 4)) * 8;
+      break;
+    case 'shake':
+      o.headX = Math.sin(p * Math.PI * 6) * 18 * (1 - p);
+      o.headRot = Math.sin(p * Math.PI * 6) * 0.05 * (1 - p);
+      break;
+    case 'wave':
+      o.handR = Math.sin(p * Math.PI * 8) * 0.25 * Math.sin(p * Math.PI);
+      o.sleeveR = o.handR * 0.4;
+      break;
+    case 'jump':
+      o.bodyY = -Math.sin(p * Math.PI) * 60;
+      o.squash = Math.sin(p * Math.PI) * 0.02;
+      break;
+    case 'spin':
+      o.viewIndex = MOTION_VIEW_SEQUENCE[Math.min(MOTION_VIEW_SEQUENCE.length - 1, Math.floor(p * MOTION_VIEW_SEQUENCE.length))];
+      break;
+  }
+  return o;
+}
 // 鲸鱼娘分层木偶渲染器（Canvas 2D + 可选 WebGL 2 局部形变）。非官方 Cubism 运行时。
+
 
 
 
@@ -1948,6 +2189,55 @@ const gripFaces = {
   Ahoge: { eyes: null, mouth: 'open_wide', blush: 'soft', fx: ['sweat'] },
   Tail: { eyes: 'squinch', mouth: 'wavy', blush: 'strong', fx: [] },
 };
+
+// 顶飞时的「吓一跳」沿用脸部的倾角。眼白、缩瞳和高光画在刘海下，汗滴在上。
+const startledFace = { eyes: 'startled', mouth: 'gasp', blush: 'soft', fx: ['sweat'] };
+const landedFace = { eyes: 'squinch', mouth: 'wavy', blush: 'strong', fx: [] };
+const tuckedLayers = new Set(['Skirt', 'Apron', 'Legs', 'Shoes', 'Tail']);
+function drawStartled(ctx) {
+  for (const [x,y,side] of [[449,860,1],[645,833,-1]]) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(-.135);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#100d1c';
+    const oval = (cx,cy,rx,ry,color,stroke = 0) => {
+      ctx.beginPath();
+      ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      if (stroke) { ctx.lineWidth = stroke; ctx.stroke(); }
+    };
+    oval(0,0,48,56,'#fdfdff',10);
+    ctx.beginPath();
+    ctx.moveTo(-side*55,-35);
+    ctx.lineTo(-side*41,-29);
+    ctx.quadraticCurveTo(0,-84,side*39,-34);
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    oval(4*side,-2,17,23,'#43bafa',6);
+    oval(4*side,-7,12,16,'#12356b');
+    oval(4*side-6,-14,5,6,'#fff');
+    oval(4*side+4,10,5,3,'#91fbff');
+    ctx.restore();
+  }
+}
+
+function drawGasp(ctx) {
+  ctx.translate(553,932);
+  ctx.rotate(-.135);
+  ctx.beginPath();
+  ctx.ellipse(0,0,22,26,0,0,Math.PI*2);
+  ctx.fillStyle = '#7e3045';
+  ctx.fill();
+  ctx.strokeStyle = '#2c1322';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(0,11,14,9,0,0,Math.PI*2);
+  ctx.fillStyle = '#ff8d9c';
+  ctx.fill();
+}
 
 function drawSquinch(ctx) {
   // 沿脸部本身的倾角画出两只紧紧眯起的眼睛，刘海照常在其上方绘制。
@@ -1996,6 +2286,7 @@ function idlePlacement(model, view, pose, W, H, unit) {
 }
 
 class WhalePuppet {
+  dockHeadHits = new WeakSet();
   #irisCanvas = null;
   #gripActive = false;
 
@@ -2061,6 +2352,7 @@ class WhalePuppet {
       const animate = () => {
         // 拖动已通知外层扩窗时，切换视角可能抢在第一帧之前。必须成对通知收回。
         if (this.grip.state?.dragged) this.#gripActive = true;
+        if (this.frameClock) { this.frameClock.wake(); return; }
         // 只手动绘制一帧的嵌入页面也可响应点击。已有渲染循环时直接共用。
         if (!this.raf && !this.pressRaf) {
           const update=()=>{
@@ -2074,7 +2366,12 @@ class WhalePuppet {
       };
       if (this.rig) this.grip.bind(this.canvas, (px,py) => this.pickGrip(px,py), animate,
         () => this.controller.state.transform?.rotation ?? 0, () => this.gripFrame, () => this.gripFloor?.());
-      this.press.bind(this.canvas, () => this.grip.state?.held ? null : this.headFrame, animate);
+      this.press.bind(this.canvas, () => this.grip.state?.held ? null : this.headFrame, animate, event => {
+        if (this.dockPose?.phase !== 'perch') return false;
+        // 同一次命中由桌面或预览处理。等松手确认是轻点后再挤压，拖动不先缩头。
+        this.dockHeadHits.add(event);
+        return true;
+      });
     }
     this.loaded = true;
     return this;
@@ -2082,12 +2379,50 @@ class WhalePuppet {
 
   time() { return this.manualTime ?? performance.now() / 1000; }
 
-  start() {
+  tapDockHead() {
+    if (this.dockPose?.phase !== 'perch') return;
+    this.press.trigger(performance.now());
+    this.frameClock?.wake();
+  }
+
+  setDockPose(phase, waist, tuftOnly = false) {
+    const changedPhase = phase !== this.dockPose?.phase;
+    if (!changedPhase && (!phase ||
+        (waist === this.dockPose.waist && tuftOnly === this.dockPose.tuftOnly))) return;
+    const now = performance.now();
+    const tucked = phase === 'perch' || phase === 'push';
+    const flying = phase === 'push' || phase === 'fall' || phase === 'land';
+    this.dockPose = phase ? { phase, waist, tucked, flying, tuftOnly: tucked && tuftOnly, since: now } : null;
+    if (phase === 'hidden') {
+      this.press.reset();
+      this.ctx.save();
+      this.ctx.resetTransform();
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.ctx.restore();
+      return;
+    }
+    if (flying) {
+      this.resetGrip();
+      this.press.reset();
+      if (phase !== 'fall') this.press.trigger(now);
+    }
+    this.draw();
+    if (changedPhase) this.frameClock?.wake();
+  }
+
+  start(frameClock) {
     this.stop();
+    if (frameClock) {
+      this.frameClock = frameClock;
+      frameClock.start();
+      return;
+    }
     const loop = () => { this.draw(); this.raf = requestAnimationFrame(loop); };
     loop();
   }
   stop() {
+    this.frameClock?.stop();
+    this.frameClock = null;
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this.pressRaf);
     this.raf = this.pressRaf = null;
@@ -2106,13 +2441,14 @@ class WhalePuppet {
 
   pickGrip(px,py) {
     const m=this.headFrame?.matrix;
-    if (!m || this.classic || this.currentView !== 'front' || !this.rig || this.controller.sequence ||
+    if (!m || this.dockPose?.flying || this.classic || this.currentView !== 'front' || !this.rig || this.controller.sequence ||
         this.lastDrawn?.renderer === 'classic' || this.controller.state.motion?.name === 'spin') return null;
     const det=m.a*m.d-m.b*m.c;
     if (!det) return null;
     const x=((px-m.e)*m.d-(py-m.f)*m.c)/det;
     const y=((py-m.f)*m.a-(px-m.e)*m.b)/det;
-    return this.rig.pickGrip(x,y);
+    const hit = this.rig.pickGrip(x,y);
+    return this.dockPose && hit?.id === 'Tail' ? null : hit;
   }
 
   resetGrip() {
@@ -2144,22 +2480,8 @@ class WhalePuppet {
   }
 
   #motionOffsets(t, state) {
-    const o = { headRot: 0, headX: 0, bodyY: 0, handR: 0, viewIndex: null, squash: 0 };
     const m = state.motion;
-    if (!m) return o;
-    const p = Math.min(1, m.elapsed / m.duration);
-    switch (m.name) {
-      case 'nod': o.headRot = Math.sin(p * Math.PI * 4) * 0.06 * (1 - p); o.headY = Math.abs(Math.sin(p * Math.PI * 4)) * 8; break;
-      case 'shake': o.headX = Math.sin(p * Math.PI * 6) * 18 * (1 - p); o.headRot = Math.sin(p * Math.PI * 6) * 0.05 * (1 - p); break;
-      case 'wave': o.handR = Math.sin(p * Math.PI * 8) * 0.25 * Math.sin(p * Math.PI); o.sleeveR = o.handR * 0.4; break;
-      case 'jump': o.bodyY = -Math.sin(p * Math.PI) * 60; o.squash = Math.sin(p * Math.PI) * 0.02; break;
-      case 'spin': {
-        const seq = ['front', 'turn_three_quarter_left', 'turn_side_left', 'turn_back_three_quarter', 'turn_back', 'turn_side_right', 'turn_three_quarter_right', 'front'];
-        o.viewIndex = seq[Math.min(seq.length - 1, Math.floor(p * seq.length))];
-        break;
-      }
-    }
-    return o;
+    return m ? motionOffsets({ name: m.name, elapsed: m.elapsed, duration: m.duration }) : motionOffsets(null);
   }
 
   draw() {
@@ -2220,10 +2542,25 @@ class WhalePuppet {
     const p = state.params;
     // 摆尾调到 150% 时，尾尖比默认姿态更靠近画布右边。逐步留出约 6 px。
     const extraSwing = idle && this.rig && !this.classic ? Math.max(0, (p.tailSway ?? 1)*p.breath-1) : 0;
-    squeeze(ctx, amount, 547, 1733+mo.bodyY, 0, .05-.02*extraSwing);
+    const dock = this.dockPose;
+    squeeze(ctx, amount, 547, dock?.tucked ? dock.waist : 1733+mo.bodyY, 0, .05-.02*extraSwing);
     const grip = this.grip.sample(performance.now());
     if (grip) mo.grip = grip;
-    const reaction = grip?.reaction && gripFaces[grip.part];
+    const reaction = dock?.flying ? (dock.phase === 'land' ? landedFace : startledFace) :
+      grip?.reaction && gripFaces[grip.part];
+    if (dock?.tucked) {
+      // 最低档单独保留呆毛，即使抬头、呼吸或发束摆动也不会露出头皮。
+      mo.hidden = dock.tuftOnly
+        ? (this.tuftHidden ??= new Set([...(model.idleLayers ?? []), ...model.layers]
+          .map(l => l.id).filter(id => id !== 'Ahoge')))
+        : tuckedLayers;
+    }
+    if (dock?.flying) {
+      const age = performance.now() - dock.since;
+      mo.lift = dock.phase === 'fall' ? Math.min(1, age / 380) :
+        dock.phase === 'land' ? Math.exp(-age / 72) : 0;
+      mo.headRot += .04 * mo.lift;
+    }
     const lookX = reaction ? 0 : p.lookX, lookY = reaction ? 1 : p.lookY;
     const blink = reaction ? 0 : this.#blinkAmount(t, state);
     const expr = reaction || model.expressions[state.expression];
@@ -2250,6 +2587,7 @@ class WhalePuppet {
       });
       this.headFrame={view,matrix:ctx.getTransform?.(),head:this.rig.head};
       this.lastDrawn = { view, t, blink, eyes, mouth: frame.mouth, renderer };
+      if (dock?.tucked) this.#cropWaist(dock.waist);
       this.#placeGrip(grip);
       return;
     }
@@ -2299,6 +2637,7 @@ class WhalePuppet {
     ctx.save();
     ctx.translate(0, mo.bodyY);
     for (const layer of model.layers) {
+      if (mo.hidden?.has(layer.id)) continue;
       ctx.save();
       groupTransform(layer.group);
       if (layer.id==='Face') this.headFrame={view,matrix:ctx.getTransform?.()};
@@ -2306,7 +2645,16 @@ class WhalePuppet {
       ctx.restore();
     }
     ctx.restore();
+    if (dock?.tucked) this.#cropWaist(dock.waist);
     this.lastDrawn = { view, t, blink, eyes, mouth: frame.mouth, renderer: 'classic' };
+  }
+
+  #cropWaist(waist) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.resetTransform();
+    ctx.clearRect(0, Math.floor(this.canvas.height * waist / 2048), this.canvas.width, this.canvas.height);
+    ctx.restore();
   }
 
   #img(f) { return this.images.get(f); }
@@ -2335,6 +2683,7 @@ class WhalePuppet {
         if (!eyes || layer.side === openSide) ctx.drawImage(this.#img(layer.file), 0, 0);
         break;
       case 'eyes':
+        if (eyes === 'startled') { drawStartled(ctx); break; }
         if (eyes === 'squinch') { drawSquinch(ctx); break; }
         if (eyes) {
           const iris = this.model.eyeIris[eyes];
@@ -2343,6 +2692,7 @@ class WhalePuppet {
         }
         break;
       case 'mouth': {
+        if (c.mouth === 'gasp') { drawGasp(ctx); break; }
         ctx.drawImage(this.#img(`expr/mouth_${c.mouth}.png`), 0, 0);
         break;
       }

@@ -3,6 +3,7 @@ import { drawPlacedPose, posePlacement, presetPadding } from '../src/pose-sequen
 import { HeadPress, squeeze } from './head-press.mjs';
 import { PartGrip } from './grip.mjs';
 import { WhaleController } from '../src/controller.mjs';
+import { motionOffsets } from './motion-playback.mjs';
 
 import { IdleRig } from './idle-rig.mjs';
 import { idleBlink } from './idle-pose.mjs';
@@ -28,6 +29,55 @@ const gripFaces = {
   Ahoge: { eyes: null, mouth: 'open_wide', blush: 'soft', fx: ['sweat'] },
   Tail: { eyes: 'squinch', mouth: 'wavy', blush: 'strong', fx: [] },
 };
+
+// 顶飞时的「吓一跳」沿用脸部的倾角。眼白、缩瞳和高光画在刘海下，汗滴在上。
+const startledFace = { eyes: 'startled', mouth: 'gasp', blush: 'soft', fx: ['sweat'] };
+const landedFace = { eyes: 'squinch', mouth: 'wavy', blush: 'strong', fx: [] };
+const tuckedLayers = new Set(['Skirt', 'Apron', 'Legs', 'Shoes', 'Tail']);
+function drawStartled(ctx) {
+  for (const [x,y,side] of [[449,860,1],[645,833,-1]]) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(-.135);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#100d1c';
+    const oval = (cx,cy,rx,ry,color,stroke = 0) => {
+      ctx.beginPath();
+      ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      if (stroke) { ctx.lineWidth = stroke; ctx.stroke(); }
+    };
+    oval(0,0,48,56,'#fdfdff',10);
+    ctx.beginPath();
+    ctx.moveTo(-side*55,-35);
+    ctx.lineTo(-side*41,-29);
+    ctx.quadraticCurveTo(0,-84,side*39,-34);
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    oval(4*side,-2,17,23,'#43bafa',6);
+    oval(4*side,-7,12,16,'#12356b');
+    oval(4*side-6,-14,5,6,'#fff');
+    oval(4*side+4,10,5,3,'#91fbff');
+    ctx.restore();
+  }
+}
+
+function drawGasp(ctx) {
+  ctx.translate(553,932);
+  ctx.rotate(-.135);
+  ctx.beginPath();
+  ctx.ellipse(0,0,22,26,0,0,Math.PI*2);
+  ctx.fillStyle = '#7e3045';
+  ctx.fill();
+  ctx.strokeStyle = '#2c1322';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(0,11,14,9,0,0,Math.PI*2);
+  ctx.fillStyle = '#ff8d9c';
+  ctx.fill();
+}
 
 function drawSquinch(ctx) {
   // 沿脸部本身的倾角画出两只紧紧眯起的眼睛，刘海照常在其上方绘制。
@@ -76,6 +126,7 @@ function idlePlacement(model, view, pose, W, H, unit) {
 }
 
 export class WhalePuppet {
+  dockHeadHits = new WeakSet();
   #irisCanvas = null;
   #gripActive = false;
 
@@ -141,6 +192,7 @@ export class WhalePuppet {
       const animate = () => {
         // 拖动已通知外层扩窗时，切换视角可能抢在第一帧之前。必须成对通知收回。
         if (this.grip.state?.dragged) this.#gripActive = true;
+        if (this.frameClock) { this.frameClock.wake(); return; }
         // 只手动绘制一帧的嵌入页面也可响应点击。已有渲染循环时直接共用。
         if (!this.raf && !this.pressRaf) {
           const update=()=>{
@@ -154,7 +206,12 @@ export class WhalePuppet {
       };
       if (this.rig) this.grip.bind(this.canvas, (px,py) => this.pickGrip(px,py), animate,
         () => this.controller.state.transform?.rotation ?? 0, () => this.gripFrame, () => this.gripFloor?.());
-      this.press.bind(this.canvas, () => this.grip.state?.held ? null : this.headFrame, animate);
+      this.press.bind(this.canvas, () => this.grip.state?.held ? null : this.headFrame, animate, event => {
+        if (this.dockPose?.phase !== 'perch') return false;
+        // 同一次命中由桌面或预览处理。等松手确认是轻点后再挤压，拖动不先缩头。
+        this.dockHeadHits.add(event);
+        return true;
+      });
     }
     this.loaded = true;
     return this;
@@ -162,12 +219,50 @@ export class WhalePuppet {
 
   time() { return this.manualTime ?? performance.now() / 1000; }
 
-  start() {
+  tapDockHead() {
+    if (this.dockPose?.phase !== 'perch') return;
+    this.press.trigger(performance.now());
+    this.frameClock?.wake();
+  }
+
+  setDockPose(phase, waist, tuftOnly = false) {
+    const changedPhase = phase !== this.dockPose?.phase;
+    if (!changedPhase && (!phase ||
+        (waist === this.dockPose.waist && tuftOnly === this.dockPose.tuftOnly))) return;
+    const now = performance.now();
+    const tucked = phase === 'perch' || phase === 'push';
+    const flying = phase === 'push' || phase === 'fall' || phase === 'land';
+    this.dockPose = phase ? { phase, waist, tucked, flying, tuftOnly: tucked && tuftOnly, since: now } : null;
+    if (phase === 'hidden') {
+      this.press.reset();
+      this.ctx.save();
+      this.ctx.resetTransform();
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.ctx.restore();
+      return;
+    }
+    if (flying) {
+      this.resetGrip();
+      this.press.reset();
+      if (phase !== 'fall') this.press.trigger(now);
+    }
+    this.draw();
+    if (changedPhase) this.frameClock?.wake();
+  }
+
+  start(frameClock) {
     this.stop();
+    if (frameClock) {
+      this.frameClock = frameClock;
+      frameClock.start();
+      return;
+    }
     const loop = () => { this.draw(); this.raf = requestAnimationFrame(loop); };
     loop();
   }
   stop() {
+    this.frameClock?.stop();
+    this.frameClock = null;
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this.pressRaf);
     this.raf = this.pressRaf = null;
@@ -186,13 +281,14 @@ export class WhalePuppet {
 
   pickGrip(px,py) {
     const m=this.headFrame?.matrix;
-    if (!m || this.classic || this.currentView !== 'front' || !this.rig || this.controller.sequence ||
+    if (!m || this.dockPose?.flying || this.classic || this.currentView !== 'front' || !this.rig || this.controller.sequence ||
         this.lastDrawn?.renderer === 'classic' || this.controller.state.motion?.name === 'spin') return null;
     const det=m.a*m.d-m.b*m.c;
     if (!det) return null;
     const x=((px-m.e)*m.d-(py-m.f)*m.c)/det;
     const y=((py-m.f)*m.a-(px-m.e)*m.b)/det;
-    return this.rig.pickGrip(x,y);
+    const hit = this.rig.pickGrip(x,y);
+    return this.dockPose && hit?.id === 'Tail' ? null : hit;
   }
 
   resetGrip() {
@@ -224,22 +320,8 @@ export class WhalePuppet {
   }
 
   #motionOffsets(t, state) {
-    const o = { headRot: 0, headX: 0, bodyY: 0, handR: 0, viewIndex: null, squash: 0 };
     const m = state.motion;
-    if (!m) return o;
-    const p = Math.min(1, m.elapsed / m.duration);
-    switch (m.name) {
-      case 'nod': o.headRot = Math.sin(p * Math.PI * 4) * 0.06 * (1 - p); o.headY = Math.abs(Math.sin(p * Math.PI * 4)) * 8; break;
-      case 'shake': o.headX = Math.sin(p * Math.PI * 6) * 18 * (1 - p); o.headRot = Math.sin(p * Math.PI * 6) * 0.05 * (1 - p); break;
-      case 'wave': o.handR = Math.sin(p * Math.PI * 8) * 0.25 * Math.sin(p * Math.PI); o.sleeveR = o.handR * 0.4; break;
-      case 'jump': o.bodyY = -Math.sin(p * Math.PI) * 60; o.squash = Math.sin(p * Math.PI) * 0.02; break;
-      case 'spin': {
-        const seq = ['front', 'turn_three_quarter_left', 'turn_side_left', 'turn_back_three_quarter', 'turn_back', 'turn_side_right', 'turn_three_quarter_right', 'front'];
-        o.viewIndex = seq[Math.min(seq.length - 1, Math.floor(p * seq.length))];
-        break;
-      }
-    }
-    return o;
+    return m ? motionOffsets({ name: m.name, elapsed: m.elapsed, duration: m.duration }) : motionOffsets(null);
   }
 
   draw() {
@@ -300,10 +382,25 @@ export class WhalePuppet {
     const p = state.params;
     // 摆尾调到 150% 时，尾尖比默认姿态更靠近画布右边。逐步留出约 6 px。
     const extraSwing = idle && this.rig && !this.classic ? Math.max(0, (p.tailSway ?? 1)*p.breath-1) : 0;
-    squeeze(ctx, amount, 547, 1733+mo.bodyY, 0, .05-.02*extraSwing);
+    const dock = this.dockPose;
+    squeeze(ctx, amount, 547, dock?.tucked ? dock.waist : 1733+mo.bodyY, 0, .05-.02*extraSwing);
     const grip = this.grip.sample(performance.now());
     if (grip) mo.grip = grip;
-    const reaction = grip?.reaction && gripFaces[grip.part];
+    const reaction = dock?.flying ? (dock.phase === 'land' ? landedFace : startledFace) :
+      grip?.reaction && gripFaces[grip.part];
+    if (dock?.tucked) {
+      // 最低档单独保留呆毛，即使抬头、呼吸或发束摆动也不会露出头皮。
+      mo.hidden = dock.tuftOnly
+        ? (this.tuftHidden ??= new Set([...(model.idleLayers ?? []), ...model.layers]
+          .map(l => l.id).filter(id => id !== 'Ahoge')))
+        : tuckedLayers;
+    }
+    if (dock?.flying) {
+      const age = performance.now() - dock.since;
+      mo.lift = dock.phase === 'fall' ? Math.min(1, age / 380) :
+        dock.phase === 'land' ? Math.exp(-age / 72) : 0;
+      mo.headRot += .04 * mo.lift;
+    }
     const lookX = reaction ? 0 : p.lookX, lookY = reaction ? 1 : p.lookY;
     const blink = reaction ? 0 : this.#blinkAmount(t, state);
     const expr = reaction || model.expressions[state.expression];
@@ -330,6 +427,7 @@ export class WhalePuppet {
       });
       this.headFrame={view,matrix:ctx.getTransform?.(),head:this.rig.head};
       this.lastDrawn = { view, t, blink, eyes, mouth: frame.mouth, renderer };
+      if (dock?.tucked) this.#cropWaist(dock.waist);
       this.#placeGrip(grip);
       return;
     }
@@ -379,6 +477,7 @@ export class WhalePuppet {
     ctx.save();
     ctx.translate(0, mo.bodyY);
     for (const layer of model.layers) {
+      if (mo.hidden?.has(layer.id)) continue;
       ctx.save();
       groupTransform(layer.group);
       if (layer.id==='Face') this.headFrame={view,matrix:ctx.getTransform?.()};
@@ -386,7 +485,16 @@ export class WhalePuppet {
       ctx.restore();
     }
     ctx.restore();
+    if (dock?.tucked) this.#cropWaist(dock.waist);
     this.lastDrawn = { view, t, blink, eyes, mouth: frame.mouth, renderer: 'classic' };
+  }
+
+  #cropWaist(waist) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.resetTransform();
+    ctx.clearRect(0, Math.floor(this.canvas.height * waist / 2048), this.canvas.width, this.canvas.height);
+    ctx.restore();
   }
 
   #img(f) { return this.images.get(f); }
@@ -415,6 +523,7 @@ export class WhalePuppet {
         if (!eyes || layer.side === openSide) ctx.drawImage(this.#img(layer.file), 0, 0);
         break;
       case 'eyes':
+        if (eyes === 'startled') { drawStartled(ctx); break; }
         if (eyes === 'squinch') { drawSquinch(ctx); break; }
         if (eyes) {
           const iris = this.model.eyeIris[eyes];
@@ -423,6 +532,7 @@ export class WhalePuppet {
         }
         break;
       case 'mouth': {
+        if (c.mouth === 'gasp') { drawGasp(ctx); break; }
         ctx.drawImage(this.#img(`expr/mouth_${c.mouth}.png`), 0, 0);
         break;
       }

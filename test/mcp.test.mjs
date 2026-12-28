@@ -29,7 +29,7 @@ test('MCP：初始化、工具列表、列出表情与两套视角', async t => 
   assert.equal(init.result.protocolVersion, '2025-03-26');
   c.notify('notifications/initialized');
   const tools = (await c.rpc('tools/list')).result.tools.map((t) => t.name);
-  assert.deepEqual(tools.sort(), ['whale_get_state', 'whale_invoke', 'whale_list', 'whale_nudge_transform', 'whale_play_motion', 'whale_play_sequence', 'whale_reset_transform', 'whale_set_expression', 'whale_set_transform', 'whale_set_view']);
+  assert.deepEqual(tools.sort(), ['whale_get_state', 'whale_invoke', 'whale_list', 'whale_nudge_transform', 'whale_play_motion', 'whale_play_sequence', 'whale_reset_appearance', 'whale_reset_transform', 'whale_set_dock', 'whale_set_expression', 'whale_set_opacity', 'whale_set_size', 'whale_set_transform', 'whale_set_view']);
   const list = (await c.rpc('tools/call', { name: 'whale_list', arguments: {} })).result.structuredContent;
   assert.equal(list.expressions.length, 12);
   assert.equal(list.sequences.length, 6);
@@ -99,6 +99,25 @@ test('MCP --bridge：与插件控制桥共享状态', async t => {
   assert.deepEqual(resetTf.structuredContent.transform, { x: 0, y: 0, rotation: 0 });
   const listTf = (await c.rpc('tools/call', { name: 'whale_list', arguments: {} })).result.structuredContent;
   assert.equal(listTf.transform.rotation.max, 360);
+  assert.equal(listTf.appearance.opacity.default, 1);
+  // 桌宠外观与动作时长：MCP → 桥 → 控制器状态
+  const op = (await c.rpc('tools/call', { name: 'whale_set_opacity', arguments: { opacity: 0.65 } })).result;
+  assert.equal(op.structuredContent.opacity, 0.65);
+  assert.equal(api.getState().opacity, 0.65);
+  const sz = (await c.rpc('tools/call', { name: 'whale_set_size', arguments: { size: 333 } })).result;
+  assert.equal(sz.structuredContent.size, 333);
+  const dk = (await c.rpc('tools/call', { name: 'whale_set_dock', arguments: { enabled: true } })).result;
+  assert.equal(dk.structuredContent.dock, true);
+  const rs = (await c.rpc('tools/call', { name: 'whale_reset_appearance', arguments: {} })).result;
+  assert.deepEqual([rs.structuredContent.opacity, rs.structuredContent.size, rs.structuredContent.dock], [1, 360, true]);
+  const mo = (await c.rpc('tools/call', { name: 'whale_play_motion', arguments: { name: 'wave', duration: 2500 } })).result;
+  assert.equal(mo.structuredContent.motion.durationMs, 2500);
+  assert.equal(mo.structuredContent.motion.duration, 2.5);
+  const seqDur = (await c.rpc('tools/call', { name: 'whale_play_sequence', arguments: { preset: 'hop', loop: false, duration: 1500 } })).result;
+  assert.ok(Math.abs(seqDur.structuredContent.sequence.duration / seqDur.structuredContent.sequence.clip.speed - 1500) < 1e-6);
+  const badDur = (await c.rpc('tools/call', { name: 'whale_play_motion', arguments: { name: 'wave', duration: 20 } })).result;
+  assert.equal(badDur.isError, true);
+  assert.match(badDur.content[0].text, /bad_duration/);
   c.close();
   b.close();
 });

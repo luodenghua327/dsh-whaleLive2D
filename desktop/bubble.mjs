@@ -4,7 +4,7 @@ import { BUBBLE_SIZE, bubblePlacement } from '../runtime/speech-bubble.mjs';
 
 // 独立透明子窗让气泡避开屏幕边缘，完全不改变角色窗口、焦点、命中区域和旋转缓冲。
 export function attachBubble(parent, dir, getHead, enabled) {
-  let view, loaded = false, packet, previous, expiry, fade;
+  let view, loaded = false, packet, previous, expiry, fade, suspended = false;
   function close() {
     clearTimeout(expiry);
     clearTimeout(fade);
@@ -18,7 +18,7 @@ export function attachBubble(parent, dir, getHead, enabled) {
     try { process.send({ type: 'whale:bubble-enabled', enabled }, () => {}); } catch { /* 插件退出 */ }
   }
   function place() {
-    if (!view || view.isDestroyed() || parent.isDestroyed()) return;
+    if (suspended || !view || view.isDestroyed() || parent.isDestroyed()) return;
     const bounds = parent.getContentBounds();
     const h = getHead();
     const head = { left: bounds.x + h.left, right: bounds.x + h.right, top: bounds.y + h.top, bottom: bounds.y + h.bottom };
@@ -31,7 +31,7 @@ export function attachBubble(parent, dir, getHead, enabled) {
     previous = layout;
   }
   function present() {
-    if (!loaded || !packet || !view || view.isDestroyed()) return;
+    if (suspended || !loaded || !packet || !view || view.isDestroyed()) return;
     place();
     view.webContents.send('pet:bubble', packet);
     if (!view.isVisible() && parent.isVisible()) view.showInactive();
@@ -89,6 +89,11 @@ export function attachBubble(parent, dir, getHead, enabled) {
   announce();
   return {
     place,
+    suspend(value) {
+      suspended = value;
+      if (!value) present();
+      else if (view && !view.isDestroyed()) view.hide();
+    },
     enable(on) { enabled = on; if (!enabled) close(); announce(); },
   };
 }

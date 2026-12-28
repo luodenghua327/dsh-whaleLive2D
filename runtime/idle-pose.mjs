@@ -16,11 +16,22 @@ function turn(x, y, cx, cy, r) {
 export const IDLE_PERIOD = 18;
 // 四次呼吸配合五次眨眼。上下眼睑依次经过三档半睁，睁开比合上略慢。
 const BLINKS = [0, 3.6, 7.94, 11.15, 15.43];
+const BLINK_DURATION = .244;
+// 仅有自动眨眼的静止桌宠可直接等到下次合眼。正在眨眼时返回零。
+export function untilIdleBlink(t) {
+  const phase = ((t % IDLE_PERIOD) + IDLE_PERIOD) % IDLE_PERIOD;
+  for (const at of BLINKS) {
+    if (phase < at) return at - phase;
+    if (phase <= at + BLINK_DURATION) return 0;
+  }
+  return IDLE_PERIOD - phase;
+}
+
 export function idleBlink(t) {
   const phase = ((t % IDLE_PERIOD) + IDLE_PERIOD) % IDLE_PERIOD;
   for (const at of BLINKS) {
     const d = phase - at;
-    if (d < 0 || d > .244) continue;
+    if (d < 0 || d > BLINK_DURATION) continue;
     if (d < .061) return .55 * d/.061;
     if (d < .091) return .55 + .45 * (d-.061)/.03;
     if (d < .112) return 1;
@@ -48,6 +59,7 @@ export function makePose(t, state, motion = {}) {
   const sway = Math.min(1.16,hair);
   const hands = p.handSway ?? 1;
   const tailGain = p.tailSway ?? 1;
+  const liftOff = motion.lift ?? 0;
   const time = (t % IDLE_PERIOD) * 2 * PI / IDLE_PERIOD;
   const wave = (n, d=0) => gain * sin(time*n+d);
   const inhale = delay => gain * breathAt(t - delay);
@@ -122,11 +134,11 @@ export function makePose(t, state, motion = {}) {
         const swing = sway*(mid*(1-end) + tip*end);
         // 以内外缘各自的弧线带出长度差。横向弯曲时稍稍收起发尾，避免拉长贴图。
         const trail = w*swing*(86+13*pull);
-        const tx = u + drag*bend + length*(1-length)*hair*follow.curl + headAngle*(y-1000)*w*.68 + trail;
+        const tx = u + drag*bend + length*(1-length)*hair*follow.curl + headAngle*(y-1000)*w*.68 + trail + side*w*liftOff*39;
         // 大幅甩动叠加侧身时，左发梢在最后 36 像素内逐渐收住，避免切断或挤平边缘网格。
         return [tx < 36 ? 36*Math.exp((tx-36)/36) : tx,
                 v + w*(hair*(5.3*lift + follow.tip) + headAngle*(547-x)*.65 - bob*.09)
-                  - trail*(swing*.13+side*.075)];
+                  - trail*(swing*.13+side*.075) - w*liftOff*52];
       }
       case 'Lock_L': case 'Lock_R': {
         const w = smooth(side>0 ? 916 : 930,side>0 ? 1036 : 1055,y);
@@ -181,7 +193,7 @@ export function makePose(t, state, motion = {}) {
           return [u + w*(tailGain*(4.5*wave(3,-.84)+curl*tail*.33) + grip.pull*14 - Math.abs(grip.twist)*40*curl),
                   v + bob + w*(tailGain*(tail+curl*6*wave(5,.3))-bob*.14 + grip.twist*curl*18)];
         }
-        return [x + w*tailGain*(4.5*wave(3,-.84)+curl*tail*.33), y+bob+w*(tailGain*(tail+curl*6*wave(5,.3))-bob*.14)];
+        return [x + w*tailGain*(4.5*wave(3,-.84)+curl*tail*.33), y+bob+w*(tailGain*(tail+curl*6*wave(5,.3))-bob*.14-liftOff*65)];
       }
       case 'Skirt': case 'Apron': {
         const [u,v] = root(x,y);
@@ -196,7 +208,7 @@ export function makePose(t, state, motion = {}) {
         const trail = (flat ? y-1200 : Math.max(0,y-1200))*bend;
         const rise = (x-547)*bend*.65*(flat ? 1 : smooth(1200,1360,y)) + .5*bend*trail;
         return [u+w*(cloth+4.3*flare*flareLift)+trail,
-                v-1.6*breath + w*(2.5*flare*cloth/6+1.4*lift)-rise];
+                v-1.6*breath + w*(2.5*flare*cloth/6+1.4*lift-38*liftOff*flare*flare)-rise];
       }
       case 'Bodice': case 'Bow': {
         const [u,v] = root(x,y);

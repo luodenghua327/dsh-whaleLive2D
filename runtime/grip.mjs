@@ -90,6 +90,8 @@ export class PartGrip {
 
   reset() {
     this.state = null;
+    // 外部中断手势（例如窗口隐藏）时可能收不到 pointerup，一并清除绑定中的指针。
+    this.releasePointer?.();
   }
 
   down(hit, x, y, unit, now, rotation = 0, frame) {
@@ -296,6 +298,12 @@ export class PartGrip {
   bind(canvas, pick, animate, getRotation, getFrame, getFloor) {
     this.unbind?.();
     let pointer = null;
+    const release = this.releasePointer = () => {
+      if (pointer == null) return;
+      const id = pointer;
+      pointer = null;
+      try { canvas.releasePointerCapture(id); } catch {}
+    };
     const point = e => [e.screenX ?? e.clientX, e.screenY ?? e.clientY];
     const down = e => {
       if (e.button !== 0 || e.isPrimary === false || pointer != null) return;
@@ -315,10 +323,8 @@ export class PartGrip {
     };
     const up = e => {
       if (pointer == null || (e.pointerId != null && e.pointerId !== pointer)) return;
-      const id = pointer;
-      pointer = null;
       this.up(performance.now(), e.type !== 'pointerup',getFrame?.(),getFloor?.());
-      try { canvas.releasePointerCapture(id); } catch {}
+      release();
       animate();
     };
     const events = { pointerdown:down, pointermove:move, pointerup:up, pointercancel:up, lostpointercapture:up };
@@ -328,6 +334,7 @@ export class PartGrip {
       for (const [type, fn] of Object.entries(events)) canvas.removeEventListener(type, fn);
       globalThis.removeEventListener('blur', up);
       this.reset();
+      this.releasePointer = null;
     };
   }
 }

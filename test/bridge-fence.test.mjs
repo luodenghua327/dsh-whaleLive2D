@@ -116,16 +116,30 @@ test('F10 POST /api/invoke 请求体超过 64 KiB 返回 413 payload_too_large �
   assert.equal(calls.length, before);
 }));
 
+// Windows 并行测试也会分配临时端口。先保留相邻端口，直到真正测试顺延时才释放。
+async function reserveBridgePair(stub) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const first = await startBridge(stub, { port: 0 });
+    if (first.port === 65535) { first.close(); continue; }
+    try {
+      const next = await startBridge(stub, { port: first.port + 1 });
+      return { first, next };
+    } catch (err) {
+      first.close();
+      if (!['EACCES', 'EADDRINUSE'].includes(err.code)) throw err;
+    }
+  }
+  throw new Error('未能为顺延测试预留一对相邻的回环端口');
+}
+
 test('F11 关闭后同端口可复用；端口被占用时顺延回退（热更新不卡桥）', async () => {
   const stub = { getState: () => ({}), invoke: () => ({}), onChange: () => () => {} };
-  let b1 = null;
+  const { first, next } = await reserveBridgePair(stub);
   let b2 = null;
   let b3 = null;
   try {
-    b1 = await startBridge(stub, { port: 0, host: '127.0.0.1' });
-    const p = b1.port;
-    b1.close();
-    b1 = null;
+    const p = first.port;
+    first.close();
     // 等旧监听释放后同端口可重新绑定；并发跑测试时端口回收可能慢一点，重试 4 秒。
     for (let i = 0; i < 40 && !b2; i++) {
       await new Promise((r) => setTimeout(r, 100));
@@ -134,11 +148,12 @@ test('F11 关闭后同端口可复用；端口被占用时顺延回退（热更�
     assert.ok(b2, '关闭后同端口应可重新绑定');
     assert.equal(b2.port, p);
     // 端口 p 仍被 b2 占用：显式端口 + fallback 应顺延到后面空闲端口（旧实例桥未释放时新实例仍可用）。
-    b3 = await startBridge(stub, { port: p, host: '127.0.0.1', fallback: 20 });
-    assert.ok(b3.port > p && b3.port <= p + 20, `应顺延到 p+1..p+20，实际 ${b3.port}`);
+    next.close();
+    b3 = await startBridge(stub, { port: p, host: '127.0.0.1', fallback: 1 });
+    assert.equal(b3.port, p + 1);
   } finally {
     // 断言失败也一定关闭监听，否则测试子进程不会退出、整套测试会挂住。
-    try { b1?.close(); } catch { /* ignore */ }
+    if (next.server.listening) next.close();
     try { b2?.close(); } catch { /* ignore */ }
     try { b3?.close(); } catch { /* ignore */ }
     await new Promise((r) => setTimeout(r, 150));

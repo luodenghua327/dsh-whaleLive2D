@@ -10,6 +10,44 @@ import { rotatePoint } from '../src/transform-bounds.mjs';
 const api = createWhaleLive2d();
 const state = api.getState();
 const parts = [{id:'Ahoge',x:532,y:435},{id:'Tail',x:1001,y:1186}];
+
+test('隐藏导致抓取中断后重置释放指针，下一次按下仍能抓住呆毛或尾巴', t => {
+  const listeners=new Map(), releases=[];
+  const canvas={
+    width:1152,height:2048,
+    getBoundingClientRect:()=>({left:0,top:0,width:1152,height:2048}),
+    addEventListener:(k,fn)=>listeners.set(k,fn),
+    removeEventListener:k=>listeners.delete(k),
+    setPointerCapture:()=>{},
+    releasePointerCapture:id=>releases.push(id),
+  };
+  for (const [key,value] of Object.entries({
+    getComputedStyle:()=>({width:'1152px',height:'2048px'}),
+    addEventListener:()=>{},removeEventListener:()=>{},
+  })) {
+    const was=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>{ if (was) Object.defineProperty(globalThis,key,was); else delete globalThis[key]; });
+  }
+  let hit=parts[0];
+  const grip=new PartGrip();
+  grip.bind(canvas,()=>hit,()=>{},()=>0);
+  const down=id=>listeners.get('pointerdown')({button:0,pointerId:id,clientX:hit.x,clientY:hit.y});
+  down(6);
+  assert.equal(grip.state.part,'Ahoge');
+  grip.reset();
+  assert.equal(grip.state,null);
+  down(7);
+  assert.equal(grip.state.part,'Ahoge');
+  listeners.get('lostpointercapture')({pointerId:6});
+  assert.equal(grip.state.held,true);
+  grip.reset();
+  hit=parts[1];down(7);
+  assert.equal(grip.state.part,'Tail');
+  grip.unbind();
+  assert.deepEqual(releases,[6,7,7]);
+  assert.equal(listeners.size,0);
+});
 const near = (a,b,tol=.0001) => assert.ok(Math.abs(a-b)<tol,`${a} != ${b}`);
 const deg = a => a*180/Math.PI;
 const screenPoint = (g,point,width=1152,rotation=0,origin={x:552.5,y:728.5}) => {

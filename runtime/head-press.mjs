@@ -124,7 +124,7 @@ export class HeadPress {
     this.start=now;
   }
 
-  bind(canvas, readFrame, onStart) {
+  bind(canvas, readFrame, onStart, defer) {
     this.bindings.get(canvas)?.();
     let probe;
     const alphaAt=(x,y)=>{
@@ -148,6 +148,7 @@ export class HeadPress {
       if (!onHead(frame,x+(frame.cropX??0),y+(frame.cropY??0))) return;
       // 只在按下时读一个像素，避免逐帧读回显卡纹理。
       if (alphaAt(x,y)<32) return;
+      if (defer?.(event)) return;
       this.trigger(performance.now());
       onStart?.();
     };

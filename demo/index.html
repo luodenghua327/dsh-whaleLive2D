@@ -335,7 +335,8 @@ if (q.get('bridge') !== '0' && !(hasPreset && q.get('bridge') !== '1')) {
       const now = ctl.now();
       st.blinkAt = s.blinkElapsed == null ? undefined : now - s.blinkElapsed;
       st.motion = s.motion
-        ? { name: s.motion.name, start: now - s.motion.elapsed, duration: s.motion.duration }
+        ? { id: s.motion.id ?? 0, name: s.motion.name, start: now - s.motion.elapsed, duration: s.motion.duration,
+            durationMs: s.motion.durationMs ?? Math.round(s.motion.duration * 1000) }
         : null;
       // 远程控制共享片段和相对进度，不依赖浏览器和服务端的时钟差。
       if (s.sequence) {

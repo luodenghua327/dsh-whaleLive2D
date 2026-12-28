@@ -225,12 +225,13 @@ export class IdleRig {
       plane.version++;
     }
     const pose=makePose(t,state,motion);
+    const hidden = this.drawnHidden = motion.hidden ? new Set([...this.hidden, ...motion.hidden]) : this.hidden;
     this.drawnMeshes=null;
     this.head=pose.head;
     if (this.mode!=='canvas') {
       if (this.surface===undefined) this.#init();
       try {
-        if (this.surface?.draw(ctx,pose,this.hidden)) {
+        if (this.surface?.draw(ctx,pose,hidden)) {
           this.drawnMeshes=this.surface.meshes;
           return 'mesh';
         }
@@ -240,7 +241,7 @@ export class IdleRig {
         console.warn('无法使用局部贴图，改用分层待机',err);
       }
     }
-    for(const l of this.layers) if(!this.hidden.has(l.id)) drawFlat(ctx,l,pose);
+    for(const l of this.layers) if(!hidden.has(l.id)) drawFlat(ctx,l,pose);
     return 'canvas';
   }
 
@@ -249,7 +250,7 @@ export class IdleRig {
     // 按绘制顺序逆序遍历，只响应最上方实际可见的部位。遮住尾巴的长发和裙摆优先。
     for(let i=this.layers.length-1;i>=0;i--) {
       const {id,at:[left,top],size:[w,h],image,affine}=this.layers[i];
-      if(this.hidden.has(id)) continue;
+      if((this.drawnHidden ?? this.hidden).has(id)) continue;
       let source, position;
       if(this.drawnMeshes) {
         const hit=meshHit(this.drawnMeshes[i],x,y);

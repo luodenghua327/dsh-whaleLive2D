@@ -2,7 +2,7 @@
   "schema": "pilosa.plugin/1",
   "id": "dsh-whale-live2d",
   "form": "pilosa-plugin",
-  "version": "0.2.4",
+  "version": "0.2.14",
   "provides": [
     "whaleLive2d"
   ],
@@ -10,7 +10,7 @@
     {
       "name": "dsh-whale-live2d__invoke",
       "risk": "low",
-      "description": "控制鲸鱼娘角色：表情、视角（大角度面对屏幕 / 整体转身）、嘴型、视线、动作、单图姿态序列。参数 {method, args}"
+      "description": "控制鲸鱼娘角色：表情、视角（大角度面对屏幕 / 整体转身）、嘴型、视线、动作（可指定毫秒时长）、单图姿态序列（可指定总时长）、整体透明度、显示大小与窗口吸附。参数 {method, args}"
     }
   ],
   "sandbox": "read-only",
