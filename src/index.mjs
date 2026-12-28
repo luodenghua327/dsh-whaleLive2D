@@ -32,6 +32,25 @@ export const PANEL_PREFIX = '/dsh-whale-live2d';
 export const PANEL_CLIENT_URL = PANEL_PREFIX + '/client.js';
 const PANEL_CLIENT_FILE = join(PLUGIN_ROOT, 'client', 'client.js');
 const PANEL_ICON_FILE = join(PLUGIN_ROOT, 'assets', 'icon.png');
+export const SKILL_NAME = 'dsh-whale-live2d-enhance';
+const SKILL_DIR = join(PLUGIN_ROOT, 'skills', SKILL_NAME);
+const SKILL_FILE = join(SKILL_DIR, 'SKILL.md');
+const SKILL_SOURCE = 'bundled';
+const SKILL_PROVIDER = 'dsh-whale-live2d';
+
+/** 解析带 YAML 头（name / description）的 SKILL.md，返回 { name, description, content }（content 去掉 frontmatter）。 */
+export function parseSkillMarkdown(text) {
+  const raw = String(text ?? '').replace(/^\uFEFF/, '');
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
+  const meta = {};
+  if (m) {
+    for (const line of m[1].split(/\r?\n/)) {
+      const i = line.indexOf(':');
+      if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+  }
+  return { name: meta.name || SKILL_NAME, description: meta.description || '', content: m ? raw.slice(m[0].length) : raw };
+}
 // 仿 dsh-whale-widget：桌面端 index 由安装包静态直出（dsh-app://app/），tapIndex 不生效，唯一注入通道是
 // webserver/index-inject 的结构化行；且必须是内联 script 行（script-src 行加载失败会 reject 整个 boot）。
 // 内联脚本自己建 <script src> 并吞掉 onerror —— 路由在就加载，路由不在就静默失败，绝不阻断宿主启动。
@@ -93,7 +112,7 @@ export function createWhaleLive2d(options = {}) {
     invoke: (method, args) => withDesktop(method, mark(controller.invoke(method, args))),
     // 状态回执带统一分级标记（可选档）：字段固定 id/tier/optional/defaultEnabled/enabled。
     // toolRegistered 是诊断字段：真 dsh/cordis 里是否已成功登记 dsh-whale-live2d__invoke。
-    getState: () => ({ ...controller.getState(), feature: feature('WHALE-LIVE2D', enabled, {}), toolRegistered: Boolean(api.toolRegistered), desktop: desktopStatus() }),
+    getState: () => ({ ...controller.getState(), feature: feature('WHALE-LIVE2D', enabled, {}), toolRegistered: Boolean(api.toolRegistered), skillRegistered: Boolean(api.skillRegistered), desktop: desktopStatus() }),
     getFeature: () => feature('WHALE-LIVE2D', enabled, { bridgeEnabled: Boolean(api.bridge) }),
     listExpressions: () => controller.listExpressions(),
     listViews: () => controller.listViews(),
@@ -572,6 +591,55 @@ export function apply(ctx, config = {}) {
   } else {
     registerTool(readOptionalService(ctx, 'tools'));
   }
+  // 内置技能：把随包的 skills/dsh-whale-live2d-enhance/SKILL.md 注册进会话技能目录（插件级 embedded skill）。
+  // 依赖 DSH 的 skills 服务（可选；不存在时静默跳过）。runtime 层优先级高于用户目录的同名技能，项目内同名仍优先；
+  // 插件停用/重载时随 fiber 自动注销（另在下面的 effect 里按 api.unregisterSkill 收尾）。
+  let skillRegistration;
+  const registerSkill = (skills) => {
+    if (skillRegistration || typeof skills?.register !== 'function') return;
+    try {
+      const { name, description, content } = parseSkillMarkdown(readFileSync(SKILL_FILE, 'utf8'));
+      if (!description) throw new Error('SKILL.md 缺少 description');
+      const off = skills.register({
+        name,
+        description,
+        content,
+        source: SKILL_SOURCE,
+        provider: SKILL_PROVIDER,
+        path: SKILL_FILE,
+        resourceBase: { kind: 'directory', path: SKILL_DIR },
+      });
+      const unregister = () => {
+        if (skillRegistration !== unregister) return;
+        skillRegistration = undefined;
+        api.skillRegistered = false;
+        if (typeof off === 'function') off();
+      };
+      skillRegistration = unregister;
+      api.skillRegistered = true;
+      delete api.skillRegisterError;
+      api.unregisterSkill = unregister;
+      return unregister;
+    } catch (e) {
+      api.skillRegisterError = String(e?.message ?? e);
+    }
+  };
+  {
+    const skills = readOptionalService(ctx, 'skills');
+    if (skills && typeof skills.register === 'function') {
+      registerSkill(skills);
+    } else if (typeof ctx?.inject === 'function') {
+      try {
+        const fiber = ctx.inject(['skills'], (subCtx) => {
+          const unregister = registerSkill(readOptionalService(subCtx, 'skills'));
+          if (unregister && typeof subCtx.effect === 'function') subCtx.effect(() => unregister);
+        });
+        if (fiber && typeof fiber.then === 'function') fiber.then(() => {}, () => {});
+      } catch {
+        registerSkill(readOptionalService(ctx, 'skills'));
+      }
+    }
+  }
   // 本机控制桥：默认开 127.0.0.1:8765（零配置；挂件演示页与桌宠同步都靠它）；显式 false/null 关闭；数字指定端口（0=随机）。
   const bridgePort = resolveBridgePort(config, env);
   const bridgeHost = config.bridgeHost ?? '127.0.0.1';
@@ -606,6 +674,7 @@ export function apply(ctx, config = {}) {
   if (ctx && typeof ctx.effect === 'function') {
     try { ctx.effect(() => () => { disposed = true; try { api.closeBridge?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
     try { ctx.effect(() => () => { try { api.unregisterTool?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
+    try { ctx.effect(() => () => { try { api.unregisterSkill?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
     try { ctx.effect(() => () => { try { bubbles.dispose(); } finally { desktop.dispose(); } }); } catch { /* ignore */ }
   }
   return api;

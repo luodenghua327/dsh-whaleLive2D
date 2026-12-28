@@ -1,3 +1,88 @@
+// Windows 无焦点窗口有时会在 WM_MOUSEACTIVATE 返回 MA_NOACTIVATEANDEAT。
+// 只补本窗口客户区内未送达的主键。普通按下优先，其他窗口的消息永不参与。
+export function attachDockPress(win, screen, routing, getSession, clock = globalThis) {
+  const ACTIVATE = 0x21, DOWN = 0x201, UP = 0x202, DOUBLE = 0x203;
+  let active, serial = 0;
+  const wc = win.webContents;
+  function emit(p, type, point) {
+    if (win.isDestroyed() || wc.isDestroyed()) return;
+    const { x,y } = point;
+    const b = type === 'down' ? p.bounds : win.getContentBounds();
+    wc.send('pet:dock-pointer',type,p.id,x-b.x,y-b.y,x,y);
+  }
+  function move(p) {
+    if (win.isDestroyed() || wc.isDestroyed()) return;
+    const current = screen.getCursorScreenPoint();
+    if (current.x !== p.point.x || current.y !== p.point.y) {
+      p.point = current;
+      emit(p,'move',current);
+    }
+  }
+  function finish(cancelled) {
+    const p = active;
+    if (!p) return;
+    active = null;
+    clock.clearTimeout(p.delay);
+    clock.clearInterval(p.timer);
+    if (p.sent) {
+      p.watcher.watchRelease(0);
+      if (!cancelled) move(p);
+      emit(p,cancelled?'cancel':'up',p.point);
+    }
+    if (p.retired) p.watcher.stop();
+  }
+  function begin(p) {
+    if (p !== active || p.sent) return;
+    if (getSession() !== p.watcher || win.isDestroyed() || !win.isVisible()) return finish(true);
+    p.sent = true;
+    emit(p,'down',p.point);
+    // 捕获由本进程维护，拖出角色或越过下面的窗口也能松手。
+    if (!p.watcher.watchRelease(p.id)) return finish(false);
+    p.timer = clock.setInterval(() => move(p),12);
+  }
+  function arm(_w, l) {
+    const kind = l.readUInt16LE(2);
+    if ((kind !== DOWN && kind !== DOUBLE) || l.readUInt16LE(0) !== 1) return;
+    const watcher = getSession();
+    if (!watcher || !win.isVisible() || active?.sent) return;
+    const bounds = win.getContentBounds();
+    const point = screen.getCursorScreenPoint();
+    const x = point.x-bounds.x, y = point.y-bounds.y;
+    if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height || !routing.accepts(x,y)) return;
+    finish(true);
+    serial = serial % 0x7fffffff + 1;
+    const p = active = { id:serial, point, bounds, watcher };
+    p.delay = clock.setTimeout(() => begin(p),16);
+  }
+  function normalPress() {
+    if (active && !active.sent) finish(true);
+  }
+  win.hookWindowMessage(ACTIVATE,arm);
+  win.hookWindowMessage(DOWN,normalPress);
+  win.hookWindowMessage(DOUBLE,normalPress);
+  win.hookWindowMessage(UP,() => {
+    if (!active) return;
+    begin(active);
+    finish(false);
+  });
+  wc.ipc.on('pet:input-region',(_e,_revision,mode) => { if (mode === 'held') normalPress(); });
+  win.once('closed',() => finish(true));
+  return {
+    release(id) { if (active?.id === id) finish(false); },
+    watcherClosed(handle) { if (active?.watcher === handle) finish(true); },
+    cancel() { finish(true); },
+    // 揪毛脱离后，仍需等本次主键松开。旧的跟随会话不会再处理前台变化。
+    retire(watcher,pulled) {
+      if (active?.watcher === watcher && pulled && active.sent) {
+        active.retired = true;
+        return;
+      }
+      finish(true);
+      watcher.stop();
+    },
+  };
+}
+
 // 不依赖下层窗口转发 WM_MOUSEMOVE。常态直接使用系统窗口区域，
 // 仅在轮廓快速变化或平台没有 setShape 时查询光标，拖动时始终由角色捕获。
 export function attachMouseRouting(win, screen, currentStage, clock = globalThis) {
@@ -84,6 +169,12 @@ export function attachMouseRouting(win, screen, currentStage, clock = globalThis
   win.once('closed',cancelProbe);
   return {
     reset,
+    accepts(x,y) {
+      if (ignoring || route === 'flight' || route === 'held') return false;
+      if (route === 'probe') return true;
+      return route === 'shape' && previous?.some(r =>
+        x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+    },
     flight(crop = 0) {
       if (route !== 'flight') {
         reset();

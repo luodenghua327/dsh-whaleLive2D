@@ -288,7 +288,7 @@ export class WhalePuppet {
     const x=((px-m.e)*m.d-(py-m.f)*m.c)/det;
     const y=((py-m.f)*m.a-(px-m.e)*m.b)/det;
     const hit = this.rig.pickGrip(x,y);
-    return this.dockPose && hit?.id === 'Tail' ? null : hit;
+    return this.dockPose?.tucked && hit?.id === 'Tail' ? null : hit;
   }
 
   resetGrip() {

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { clamp, normalizeTransform } from '../src/transform-bounds.mjs';
 import { desktopTick } from '../src/desktop-order.mjs';
 import { createRotationBuffer } from './rotation-buffer.mjs';
-import { attachMouseRouting } from './mouse-routing.mjs';
+import { attachDockPress, attachMouseRouting } from './mouse-routing.mjs';
 import { attachBubble } from './bubble.mjs';
 import { computeTransformStage, expandGripStage, clampWithHead, headBoxForPose } from './stage.mjs';
 import { createDockSession } from './dock-session.mjs';
@@ -53,7 +53,7 @@ let presetActive = false;
 let stage = null;
 let revision = 0;
 let transition = null;
-let mouseRouting;
+let mouseRouting, dockPress;
 let updating = false;
 let pendingGeometry = false;
 let drag = null;
@@ -180,7 +180,7 @@ async function commitGeometry(keepProgress) {
   const before = { ...win.getBounds(), width: stage.stageWidth, height: stage.stageHeight };
   const after = { x, y, width, height };
   // 吸附中的窗口位置由吸附会话决定：旋转缓冲过渡也要用新窗沿落点，不能拿普通桌宠位置计算缓冲层范围。
-  if (dock) { after.x = dock.frame.x; after.y = dock.frame.y; }
+  if (dock && dock.frame.phase !== 'waiting') { after.x = dock.frame.x; after.y = dock.frame.y; }
   // 快拖快放时，缓冲帧准备好之前可能已经松手。仍须保留最后一次拖动的位置。
   const followDrag = Boolean(drag?.special && dest.grip);
   if (followDrag) {
@@ -203,7 +203,7 @@ async function commitGeometry(keepProgress) {
     stageGrip = targetGrip;
     // 旧的原生窗口轮廓不能裁剪新舞台。只接受新布局序号的命中结果。
     if (stage.revision && (resized || rotated || stage.grip !== dest.grip || stage.dock !== dock?.frame.phase)) mouseRouting.reset();
-    if (dock) {
+    if (dock && dock.frame.phase !== 'waiting') {
       after.x = dock.frame.x;
       after.y = dock.frame.y;
       if (dock.flying || dock.frame.phase === 'hidden') mouseRouting.flight();
@@ -287,7 +287,10 @@ function startDrag(info) {
   const b = win.getBounds();
   const left = b.x + stage.canvasLeft, top = b.y + stage.canvasTop;
   const special = ['Tail','Ahoge'].includes(info?.part) && info.x >= 0 && info.x <= 1152 && info.y >= 0 && info.y <= 2048;
-  if (dock) {
+  if (dock?.frame.phase === 'waiting') {
+    // 全身等待时没有可滑动的窗沿。保留跟随开关，按普通桌宠处理身体、呆毛和尾巴。
+    if (!dock.beginHomeDrag()) return;
+  } else if (dock) {
     if (dock.flying) return;
     const pulling = special && info.part === 'Ahoge';
     if (!pulling || persisted.keepDockOnPull) {
@@ -326,12 +329,21 @@ function stopDrag(cancelled = false) {
   if (slide) {
     dock?.endSlide(cancelled);
     if (dock && !cancelled) savePersisted({ dockRatio: dock.ratio, dockCut: dock.cut });
-  } else saveBaseState();
+  } else {
+    saveBaseState();
+    if (!grip) finishHomeDrag();
+  }
   if (pendingGeometry) applyTransformGeometry();
 }
 
+function finishHomeDrag() {
+  if (win && !win.isDestroyed() && dock?.frame.phase === 'waiting') {
+    dock.endHomeDrag(dockHomeFor(baseBounds));
+  }
+}
+
 function endGrip(_event,landing) {
-  if (!grip) return;
+  if (!grip || !win || win.isDestroyed()) return;
   if (grip.part==='Tail' && Number.isFinite(landing?.x) && Number.isFinite(landing?.y)) {
     // 以实际画布位置为准，避免屏幕边缘夹取、临时旋转或 DPI 取整造成二次偏移。
     const normal = computeTransformStage(baseBounds,activeTransform,headBox);
@@ -343,6 +355,7 @@ function endGrip(_event,landing) {
     saveBaseState();
   }
   grip = gripHead = null;
+  if (!drag) finishHomeDrag();
   applyTransformGeometry();
 }
 
@@ -712,6 +725,7 @@ function resumeDockWindow() {
 // 吸附期间保持舞台和贴图尺寸不变。只在阶段或可见裁线变化时通知渲染层。
 function presentDock(frame) {
   if (!dock || !win || win.isDestroyed()) return;
+  if (stage.dock !== frame.phase && stage.dock) dockPress?.cancel();
   if (dock.flying && stage.dock !== frame.phase) {
     if (!dock.hideOnMaximize) watcher?.stop();
     bubble?.suspend(true);
@@ -746,11 +760,12 @@ function presentDock(frame) {
 function leaveDock(pulled = false) {
   if (!dock) return;
   if (!applyingRemoteAppearance) markLocalDirty('dock');
-  if (drag?.slide) stopDrag();
+  // 监视进程异常或显示器拔出时，等待状态下的普通拖动也必须结束。
+  if (drag) stopDrag(true);
   const wasHidden = hiddenForDock;
   hiddenForDock = false;
   dock.stop();
-  watcher?.stop();
+  if (watcher) dockPress.retire(watcher,pulled);
   dock = watcher = null;
   if (!win || win.isDestroyed()) {
     // 窗口关闭/退出时也把实际 dock=false 回传（不可达安静失败），避免下次启动沿用旧吸附标记。
@@ -802,9 +817,12 @@ function startDock() {
       // 失去按键捕获时，旧的拖动计时器不能阻止最大化切换，也不能再采样屏幕上的新位置。
       if (drag?.slide && (sample.maximized || sample.fullscreen)) stopDrag(true);
       session.receive(sample);
-    }, fail);
+    }, fail, id => dockPress.release(id));
     closingWatchers.add(handle.closed);
-    handle.closed.finally(() => closingWatchers.delete(handle.closed));
+    handle.closed.finally(() => {
+      closingWatchers.delete(handle.closed);
+      dockPress.watcherClosed(handle);
+    });
   } catch { fail(); }
   if (dock === session) publishAppearance();
   return dock === session;
@@ -963,6 +981,8 @@ function createWindow() {
   activeTransform = { x: 0, y: 0, rotation: 0 };
   stage = { ...computeTransformStage(baseBounds, activeTransform, headBox), revision };
   mouseRouting = attachMouseRouting(win,screen,() => stage);
+  if (process.platform === 'win32') dockPress = attachDockPress(win,screen,mouseRouting,() =>
+    dock && !dock.flying && !hiddenForDock && (stage.dock === 'perch' || stage.dock === 'waiting') ? watcher : null);
   if (process.connected) bubble = attachBubble(win, __dirname, () => {
     if (stage.dock !== 'perch') return gripHead || stage.head;
     const bottom = Math.min(stage.head.bottom, dockSeam(stage.baseHeight, stage.dockCut));
@@ -992,7 +1012,7 @@ function createWindow() {
     baseBounds = { x: cb.x, y: cb.y, width: cb.width, height: cb.height };
     saveBaseState();
   });
-  win.on('closed', () => { transition = null; win = null; leaveDock(); });
+  win.on('closed', () => { transition = null; win = null; stopDrag(true); leaveDock(); });
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -1045,6 +1065,7 @@ if (!gotLock) {
   ipcMain.on('pet:grip-end', endGrip);
   ipcMain.on('pet:open-menu', () => {
     if (!win || win.isDestroyed() || dock?.flying) return;
+    dockPress?.cancel();
     const menu = buildMenu();
     menu.popup({ window: win });
   });
@@ -1074,6 +1095,7 @@ if (!gotLock) {
   });
 
   app.on('before-quit', () => {
+    dockPress?.cancel();
     if (handshakeRetryTimer) { clearTimeout(handshakeRetryTimer); handshakeRetryTimer = null; }
     stopDrag();
     dock?.stop();

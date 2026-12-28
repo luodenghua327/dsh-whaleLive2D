@@ -24,6 +24,11 @@ const desktopApi = {
   /** 左键拖动窗口：指针移动超过阈值后开始，松开结束。 */
   dragStart: (info) => ipcRenderer.send('pet:drag-start', info),
   dragEnd: cancelled => ipcRenderer.send('pet:drag-end', cancelled === true),
+  onDockPointer: fn => {
+    const listener = (_event,...args) => fn(...args);
+    ipcRenderer.on('pet:dock-pointer',listener);
+    return () => ipcRenderer.removeListener('pet:dock-pointer',listener);
+  },
   gripHead: (head) => ipcRenderer.send('pet:grip-head', head),
   gripEnd: (landing) => ipcRenderer.send('pet:grip-end', landing),
   /** 桌面渲染舞台布局：基础角色画布大小 + 当前透明窗口大小（旋转时窗口会扩大以容纳整张旋转画布）。 */

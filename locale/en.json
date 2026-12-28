@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Whale Girl Live2D",
-    "description": "An unofficial fan-made whale girl for DeepSeek Harness with breathing, 12 expressions, 11 views, pose sequences and live transforms. Main chat guidance encourages the model to use dsh-whale-live2d__invoke for expressions, waves and nods. You can ask for text only. Use the whale button to open the demo or manage the Windows desktop pet. MIT code and art. Requires DSH >= 0.2.2-rc.5, tested on that version only.",
+    "description": "An unofficial fan-made whale girl for DeepSeek Harness with breathing, 12 expressions, 11 views, pose sequences and live transforms. Main chat guidance encourages the model to use dsh-whale-live2d__invoke for expressions, waves and nods. You can ask for text only. Use the whale button to open the demo or manage the Windows desktop pet. MIT code and art. Requires DSH >= 0.2.2-rc.5, tested on that version only. Bundles the dsh-whale-live2d-enhance skill handbook (skills/dsh-whale-live2d-enhance/SKILL.md), auto-registered into the session skill catalog while the plugin is enabled.",
     "detail": "docs/DETAIL.md"
   }
 }

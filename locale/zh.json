@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "鲸鱼娘 Live2D 桌面角色",
-    "description": "鲸鱼娘是 DeepSeek Harness 的非官方同人桌宠，支持正面呼吸、12 个表情、11 个视角、姿态动画、位移和旋转。主对话中的互动指引鼓励 AI 通过 dsh-whale-live2d__invoke 配合回复换表情、挥手或点头。可要求只用文字。通过右下角鲸鱼按钮打开演示页或管理 Windows 桌宠。代码和素材采用 MIT 许可。要求 DSH >= 0.2.2-rc.5，仅在该版本实测。",
+    "description": "鲸鱼娘是 DeepSeek Harness 的非官方同人桌宠，支持正面呼吸、12 个表情、11 个视角、姿态动画、位移和旋转。主对话中的互动指引鼓励 AI 通过 dsh-whale-live2d__invoke 配合回复换表情、挥手或点头。可要求只用文字。通过右下角鲸鱼按钮打开演示页或管理 Windows 桌宠。代码和素材采用 MIT 许可。要求 DSH >= 0.2.2-rc.5，仅在该版本实测。 随包内置 dsh-whale-live2d-enhance 技能手册（skills/dsh-whale-live2d-enhance/SKILL.md），插件启用后自动注册进会话技能目录。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

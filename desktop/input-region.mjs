@@ -9,7 +9,11 @@ export function bindDesktopPointer(puppet, bridge, input) {
   const doc = canvas.ownerDocument;
   let press = null;
   let dragging = false;
+  // 与浏览器的鼠标编号隔离。仅在桌宠自身收到 Windows 激活请求却缺失按下时使用。
+  const recoveredId = 0x40000000;
+  let recovered = null;
   function cancel() {
+    recovered = null;
     end(null);
     if (puppet.grip.state?.held) puppet.resetGrip();
   }
@@ -34,7 +38,17 @@ export function bindDesktopPointer(puppet, bridge, input) {
       e.stopImmediatePropagation();
       return;
     }
+    if (recovered && e.pointerId !== recoveredId && e.button === 0) {
+      e.stopImmediatePropagation();
+      return;
+    }
     if (press && primary(e)) cancel();
+  }, true);
+  // 系统可能仅吞掉按下，照常发送原指针的松键。只让配对的松键结束手势。
+  canvas.addEventListener('pointerup', e => {
+    if (e.button === 0 && (recovered || puppet.dockPose) && e.pointerId !== press?.id) {
+      e.stopImmediatePropagation();
+    }
   }, true);
   canvas.addEventListener('pointerdown', e => {
     if (!primary(e) || press) return;
@@ -58,11 +72,25 @@ export function bindDesktopPointer(puppet, bridge, input) {
   for (const event of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(event, end);
   doc.defaultView.addEventListener('blur', cancel);
   doc.addEventListener('visibilitychange', () => { if (doc.hidden) cancel(); });
+  bridge.onDockPointer?.((type,id,clientX,clientY,screenX,screenY) => {
+    if (type === 'down') {
+      if (press || !['waiting','perch'].includes(puppet.dockPose?.phase)) return;
+      if (input.acceptsRecovered?.(clientX,clientY) === false) return;
+      recovered = id;
+    } else if (id !== recovered) return;
+    const ended = type === 'up' || type === 'cancel';
+    if (ended) recovered = null;
+    canvas.dispatchEvent(new doc.defaultView.PointerEvent('pointer'+type, {
+      clientX,clientY,screenX,screenY,pointerId:recoveredId,pointerType:'mouse',isPrimary:true,
+      button:type === 'move' ? -1 : 0,buttons:ended ? 0 : 1,bubbles:true,cancelable:true,
+    }));
+  });
   return {
     cancel,
     stageChanged(previous, next) {
       // 调高度时连续更新裁线，揪呆毛脱离时切回普通桌宠，两种操作都要保持捕获。
-      if (previous !== next && (previous === 'hidden' || next === 'hidden' ||
+      if (previous !== next && (previous === 'waiting' || next === 'waiting' ||
+          previous === 'hidden' || next === 'hidden' ||
           next === 'push' || previous === 'land')) cancel();
     },
   };
@@ -197,13 +225,8 @@ export function createInputRegion(puppet, bridge, getLayout) {
     mode = 'probe';
     bridge.inputRegion(layout.revision,'probe');
   }
-  bridge.onCursor((ticket,x,y) => {
-    if (ticket === null) { native = false; refresh(true); return; }
-    if (held || mode !== 'probe') return;
-    if (puppet.dockPose?.tucked && y >= dockSeam(getLayout().baseHeight, getLayout().dockCut)) {
-      bridge.cursorHit(ticket,false);
-      return;
-    }
+  function hitAt(x,y) {
+    if (puppet.dockPose?.tucked && y >= dockSeam(getLayout().baseHeight, getLayout().dockCut)) return false;
     let hit = false;
     try {
       const pixel = canvasPixel(canvas,x,y);
@@ -214,10 +237,17 @@ export function createInputRegion(puppet, bridge, getLayout) {
         hit = probe.getImageData(0,0,1,1).data[3] > 24;
       }
     } catch { hit = true; }
-    bridge.cursorHit(ticket,hit);
+    return hit;
+  }
+  bridge.onCursor((ticket,x,y) => {
+    if (ticket === null) { native = false; refresh(true); return; }
+    if (held || mode !== 'probe') return;
+    bridge.cursorHit(ticket,hitAt(x,y));
   });
   return {
     refresh,
+    // 动画中的光标可能刚移出角色，不能沿用上一次探测的命中结果。
+    acceptsRecovered: (x,y) => mode !== 'probe' || hitAt(x,y),
     hold(value) {
       if (held === value) return;
       held = value;

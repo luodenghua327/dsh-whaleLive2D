@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { alphaRegion, bindDesktopPointer } from '../desktop/input-region.mjs';
-import { attachMouseRouting } from '../desktop/mouse-routing.mjs';
+import { alphaRegion, bindDesktopPointer, createInputRegion } from '../desktop/input-region.mjs';
+import { attachDockPress, attachMouseRouting } from '../desktop/mouse-routing.mjs';
 
-function gestures() {
+function gestures(acceptsRecovered) {
   const calls=[],captured=new Set(),keys=new Set();
   const doc=Object.assign(new EventTarget(),{defaultView:new EventTarget()});
   const canvas=Object.assign(new EventTarget(),{
@@ -13,16 +13,85 @@ function gestures() {
   });
   const puppet={canvas,dockPose:{phase:'perch'},dockHeadHits:new WeakSet(),grip:{state:null},
     tapDockHead:()=>calls.push('tap'),resetGrip(){this.grip.state=null;}};
+  doc.defaultView.PointerEvent=class extends Event {
+    constructor(name,{bubbles,cancelable,...fields}) { super(name,{bubbles,cancelable});Object.assign(this,fields); }
+  };
+  let recovered;
   const pointer=bindDesktopPointer(puppet, {
+    onDockPointer:fn=>{recovered=fn;},
     dragStart:info=>calls.push(info.part??info.axis),dragEnd:cancel=>calls.push(cancel?'cancel':'done'),
-  },{hold:value=>calls.push(value)});
+  },{hold:value=>calls.push(value),acceptsRecovered});
   const fire=(type,extra={})=>{
     const e=Object.assign(new Event(type),{pointerId:1,button:0,screenX:30,screenY:20,...extra});
     if (type==='pointerdown') puppet.dockHeadHits.add(e);
     canvas.dispatchEvent(e);
   };
-  return {fire,doc,keys,calls,puppet,captured,pointer};
+  return {fire,doc,keys,calls,puppet,captured,pointer,recovered};
 }
+
+test('补到的按下只触发一次，原生迟到、过期松键和普通模式不生成额外拖动',()=>{
+  const {recovered,fire,calls,keys,puppet}=gestures();
+  recovered('down',5,3,4,10,20);
+  fire('pointerdown');
+  fire('pointerup');
+  recovered('move',5,21,4,28,20);
+  recovered('up',4,21,4,28,20);
+  assert.ok(keys.has('dragging'));
+  recovered('up',5,21,4,28,20);
+  recovered('up',5,21,4,28,20);
+  puppet.dockPose=null;
+  recovered('down',8,0,0,0,0);
+  recovered('up',8,0,0,0,0);
+  assert.deepEqual(calls,[true,'slide','done',false]);
+});
+
+test('迟到的原生松键不会重复送给角色，也不会取消下一次拖动',()=>{
+  const {fire,puppet,calls,recovered}=gestures();
+  const delivered=[];
+  puppet.canvas.addEventListener('pointerup',e=>delivered.push(e.pointerId));
+  recovered('down',13,10,10,80,70);
+  fire('pointerup');
+  recovered('up',13,10,10,80,70);
+  fire('pointerup');
+  fire('pointerdown');
+  fire('pointerup',{pointerId:10});
+  fire('pointerup');
+  assert.deepEqual(delivered,[0x40000000,1]);
+  assert.deepEqual(calls,[true,false,true,'tap',false]);
+});
+
+test('用当前像素复核动态命中，点到透明处和窗沿以下都不产生补按',()=>{
+  let px;
+  const ctx={clearRect(){},drawImage(_c,x){px=x;},getImageData(){return {data:[1,1,1,px<40?255:0]};}};
+  const canvas={width:100,height:200,getBoundingClientRect:()=>({left:0,top:0,width:100,height:200}),
+    ownerDocument:{createElement:()=>({getContext:()=>ctx})}};
+  const bridge={nativeRegion:false,onCursor(){},inputRegion(){}};
+  const puppet={canvas,dockPose:{tucked:true},controller:{state:{params:{}}},press:{}};
+  const input=createInputRegion(puppet,bridge,()=>({baseHeight:200,dockCut:1024}));
+  input.refresh();
+  const {recovered,calls}=gestures(input.acceptsRecovered);
+  for(const x of [40,-1,10,39]){
+    const y=x===10?100:99;
+    recovered('down',1,x,y,x,y);
+    recovered('up',1,x,y,x,y);
+  }
+  assert.deepEqual(calls,[true,false]);
+});
+
+test('在等待和窗沿之间切换时中断补偿手势，迟到的松键不影响下一次真实按头',()=>{
+  for(const phase of ['waiting','perch']){
+    const {recovered,fire,calls,keys,pointer,puppet}=gestures();
+    puppet.dockPose={phase};
+    recovered('down',8,3,4,10,20);
+    recovered('move',8,21,4,28,20);
+    assert.ok(keys.has('dragging'));
+    pointer.stageChanged(phase,phase==='perch'?'waiting':'perch');
+    fire('pointerdown');
+    recovered('up',8,21,4,28,20);
+    fire('pointerup');
+    assert.deepEqual(calls,[true,'slide','cancel',false,true,'tap',false]);
+  }
+});
 
 test('暂藏前未收到松键，恢复后的第一次左键就能点头，右键和过期松键不触发回弹',()=>{
   for(const button of [0,2]){
@@ -107,6 +176,114 @@ test('不规则轮廓和变化的摆动余量与逐像素投影一致，边界�
   }
 });
 
+function windowsPress() {
+  const hooks=new Map(),messages=[],input=[],delays=new Set(),timers=new Set();
+  const win=new EventEmitter(),ipc=new EventEmitter();
+  const wc=win.webContents={ipc,send:(...args)=>messages.push(args),isDestroyed:()=>false};
+  let visible=true,available=true,position={x:120,y:340},ended=0;
+  win.getContentBounds=()=>({x:90,y:260,width:200,height:300});
+  win.isVisible=()=>visible;
+  win.isDestroyed=()=>false;
+  win.hookWindowMessage=(msg,fn)=>hooks.set(msg,fn);
+  const clock={
+    setTimeout(fn){delays.add(fn);return fn;},clearTimeout:fn=>delays.delete(fn),
+    setInterval(fn){timers.add(fn);return fn;},clearInterval:fn=>timers.delete(fn),
+  };
+  const worker={watchRelease(ticket){input.push(ticket);return true;},stop(){ended++;}};
+  const route={accepts:(x,y)=>x===30&&y===80};
+  const mouse=attachDockPress(win,{getCursorScreenPoint:()=>position},route,()=>available?worker:null,clock);
+  function activate(button=0x201,part=1){
+    const l=Buffer.alloc(8);
+    l.writeUInt16LE(part,0);l.writeUInt16LE(button,2);
+    hooks.get(0x21)(null,l);
+  }
+  return {activate,mouse,win,worker,wc,hooks,ipc,input,messages,get ended(){return ended;},
+    get events(){return messages.map(m=>m[1]);},
+    move(x,y){position={x,y};for(const fn of timers)fn();},
+    hide(){visible=false;},leave(){available=false;},
+    dispatch(){for (const fn of [...delays]) {delays.delete(fn);fn();}},
+    idle(){assert.equal(delays.size+timers.size,0);}};
+}
+
+test('Windows 仅在无焦点客户端左键未下达时补按，真实按键到达会撤销计划',()=>{
+  for (const reason of ['system','double','delivered','not-client','right','hover','hidden','other','cancel','transparent']){
+    const a=windowsPress();
+    if(reason==='transparent')a.move(116,340);
+    a.activate(reason==='right'?0x204:reason==='hover'?0x200:0x201,reason==='not-client'?2:1);
+    if(reason==='system')a.hooks.get(0x201)();
+    if(reason==='double')a.hooks.get(0x203)();
+    if(reason==='delivered')a.ipc.emit('pet:input-region',{},12,'held');
+    if(reason==='hidden')a.hide();
+    if(reason==='other')a.leave();
+    if(reason==='cancel')a.mouse.cancel();
+    a.dispatch();
+    assert.deepEqual(a.messages,[],reason);
+    assert.deepEqual(a.input,[],reason);
+    a.idle();
+  }
+});
+
+test('Windows 首击被吃掉后完整补回，移动和窗口外松手沿用最初的指针，过期回执无效',()=>{
+  const a=windowsPress();
+  a.activate();
+  a.dispatch();
+  assert.deepEqual(a.messages[0],['pet:dock-pointer','down',1,30,80,120,340]);
+  a.move(495,-53);
+  a.move(495,-53);
+  a.mouse.release(9);
+  assert.deepEqual(a.events,['down','move']);
+  a.mouse.release(1);
+  assert.deepEqual(a.messages.at(-1),['pet:dock-pointer','up',1,405,-313,495,-53]);
+  a.hooks.get(0x202)();
+  assert.deepEqual(a.events,['down','move','up']);
+  assert.deepEqual(a.input,[1,0]);
+  a.idle();
+});
+
+test('快速轻点和连续双击不丢首击，取消未完成的手势后没有计时器残留',()=>{
+  const a=windowsPress();
+  a.activate();a.hooks.get(0x202)();
+  a.activate(0x203);a.dispatch();
+  a.mouse.release(1);
+  a.hooks.get(0x202)();
+  a.activate();a.dispatch();a.mouse.cancel();
+  assert.deepEqual(a.events,['down','up','down','up','down','cancel']);
+  assert.deepEqual(a.input,[1,0,2,0,3,0]);
+  a.idle();
+});
+
+test('组件无法接管松键时只完成本次轻点，不遗留任何移动采样',()=>{
+  const a=windowsPress();
+  a.worker.watchRelease=()=>false;
+  a.activate();
+  a.dispatch();
+  a.move(300,200);
+  a.hooks.get(0x202)();
+  assert.deepEqual(a.events,['down','up']);
+  a.idle();
+});
+
+test('揪呆毛脱离保留至窗口外松手，普通退出、关闭和跟随进程中断均回收补偿',()=>{
+  for (const mode of ['pull','stop','lost','closed']) {
+    const a=windowsPress();
+    a.activate();a.dispatch();
+    if(mode==='pull'){
+      a.mouse.retire(a.worker,true);a.leave();
+      assert.equal(a.ended,0);
+      a.move(208,124);
+      a.mouse.release(1);
+      assert.deepEqual(a.events,['down','move','up']);
+      assert.equal(a.ended,1);
+    } else {
+      if(mode==='stop')a.mouse.retire(a.worker,false);
+      if(mode==='lost')a.mouse.watcherClosed(a.worker);
+      if(mode==='closed')a.win.emit('closed');
+      assert.deepEqual(a.events,['down','cancel']);
+    }
+    a.idle();
+  }
+});
+
 const box = {x:20,y:30,width:10,height:80};
 function setup() {
   const stage = {revision:1,stageWidth:360,stageHeight:640};
@@ -156,6 +333,24 @@ test('加载时穿透，原生轮廓只接受有效布局，重复轮廓不会�
   a.region('probe',undefined,1);
   a.region('shape',[box]);
   assert.deepEqual(a.shapes,[[box],[],[box]]);
+  a.idle();
+});
+
+test('激活请求仅允许可命中的桌宠区域，透明空白、飞行和拖动期间不能发起补按',()=>{
+  const a=setup();
+  assert.equal(a.router.accepts(20,30),false);
+  a.region('shape',[box]);
+  assert.ok(a.router.accepts(20,30));
+  for (const xy of [[19,30],[30,30],[20,29],[29,110]]) assert.equal(a.router.accepts(...xy),false);
+  a.region('held');
+  assert.equal(a.router.accepts(20,30),false);
+  a.region('probe');
+  a.hit(1,true);
+  assert.ok(a.router.accepts(20,30));
+  a.step();a.hit(2,false);
+  assert.equal(a.router.accepts(20,30),false);
+  a.router.flight();
+  assert.equal(a.router.accepts(20,30),false);
   a.idle();
 });
 

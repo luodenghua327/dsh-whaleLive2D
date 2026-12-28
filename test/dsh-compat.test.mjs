@@ -235,4 +235,11 @@ test('D6 许可口径：MIT（LICENSE / LICENSE-ASSETS / package.json / README /
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes('client'), 'files 白名单应包含 client');
   assert.ok(pkg.dsh && pkg.dsh.bundle && pkg.dsh.bundle.patch, '应声明 dsh.bundle.patch');
   assert.equal(pkg.private, undefined, '公开包不应 private');
+  // 内置技能随包：skills/dsh-whale-live2d-enhance/SKILL.md
+  const skillPath = join(ROOT, 'skills', 'dsh-whale-live2d-enhance', 'SKILL.md');
+  assert.ok(existsSync(skillPath), '应带内置技能 skills/dsh-whale-live2d-enhance/SKILL.md');
+  assert.ok(Array.isArray(pkg.files) && pkg.files.includes('skills'), 'files 白名单应包含 skills');
+  const skillDoc = readFileSync(skillPath, 'utf8');
+  assert.match(skillDoc, /^---\nname: dsh-whale-live2d-enhance\ndescription: /);
+  assert.doesNotMatch(skillDoc, /33705|LinuxForAi/);
 });

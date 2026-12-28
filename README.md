@@ -1,12 +1,26 @@
-# DeepSeek 鲸鱼娘 Q 版分层木偶 · 0.2.14
+# DeepSeek 鲸鱼娘 Q 版分层木偶 · 0.2.16
 
 插件基于用户提供的鲸鱼娘 v6 同人素材，可在本机预览分层呼吸、检查补画、编辑单图动作，或从插件接口控制角色。
 
 正面木偶使用 WebGL 2 和 Canvas 2D，独立运行，无需 Cubism Editor 或 SDK。包内无 `.moc3` 及 `.model3.json`。本插件为非官方社区同人作品（与 DeepSeek 官方无关），代码与素材均按 MIT License 开源，详见 [LICENSE](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE) 与 [LICENSE-ASSETS.md](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE-ASSETS.md)。
 
-## 0.2.14 窗口还原后可继续左键操作，露出高度随空间调整
+## 0.2.16 内置技能 dsh-whale-live2d-enhance
 
-勾选 **吸附位置 → 最大化或全屏时暂时隐藏** 后，即使按压或拖动中途被最大化打断，还原后也能直接点头、左右拖动、上下调高度或揪呆毛。中断的手势不会覆盖上一次松手保存的位置。
+插件随包内置技能手册 `skills/dsh-whale-live2d-enhance/SKILL.md`（《增强实操手册》，内容基于 0.2.15 核对：贴合对话的表情/动作配方、API 参数与限制、自定义姿态序列、窗口跟随与吸附演示、透明全屏大脸临时舞台、Electron 与 DPI 踩坑、验证与恢复清单）。
+
+- 启用插件后，它会被**自动注册进会话技能目录**（`ctx.skills.register`；`source: bundled`、`provider: dsh-whale-live2d`、runtime 层优先级）：模型在聊天里可按需加载，**不需要**手动把文件放进 `.agents/skills` 或 `.dsh/skills`；只在技能目录里出现名称与描述，未加载时不占上下文。
+- 项目内同名技能仍优先于它；用户目录的同名技能被它覆盖（runtime 层高于 user 层）。插件停用/重载时自动注销；`getState()` 的 `skillRegistered` 可自查是否注册成功；自定义目录里的同名旧文件不会再生效。
+- 同一次 0.2.15 的跟随左键修复也包含在本版（0.2.15 未单独发 npm/Release）：切回桌面、最大化还原或退出无边框全屏后首击不再丢失（桌面组件 0.1.14）。
+
+## 0.2.15 切回桌面和还原窗口后都能用左键
+
+开启 **吸附前台窗口** 后，切回桌面，鲸鱼娘会在普通位置全身显示。此时能点头、自由拖动、揪呆毛或尾巴，跟随开关保持开启。切回应用会重新吸附。如果还在拖动或回摆，她会先完成这次动作，再跟随最新的窗口。全身拖动只更新桌宠位置，窗沿上的位置和露出高度各自保留。
+
+勾选 **吸附位置 → 最大化或全屏时暂时隐藏** 后，窗口还原时可以直接点头、调高度、沿窗沿滑动或揪呆毛。桌面组件 0.1.14 会处理 Windows 在桌宠不获取焦点时丢弃的左键按下。正常送达的点击只响应一次，前台应用保留焦点。详见 [Windows 窗口吸附](desktop/README.md#吸附前台窗口)。
+
+## 0.2.14 取消被打断的拖动，露出高度随空间调整
+
+最大化打断按压或拖动时，桌宠会清除旧手势，保留上一次松手保存的位置。0.2.15 进一步处理了还原后 Windows 丢弃左键按下的情况。
 
 拖动应用时，鲸鱼娘跟着窗沿走。松手后，她按窗口上方的空隙调整露出高度，最少只露呆毛。向下移回宽敞的位置，原先选好的高度就会恢复。以默认宽度 360、100% 缩放且顶部没有任务栏为例，窗沿离屏顶 141 像素时应用留在原位，只有 9 像素时下移 32 像素，给呆毛留出 41 像素。
 
@@ -322,6 +336,7 @@ whale.playSequence(clip);
 - [`scripts/serve-demo.mjs`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/scripts/serve-demo.mjs) — 启动演示与控制桥
 - [`assets/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets) — 补画、原分层、表情和整图（[`assets/idle`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets/idle)、[`assets/layers`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets/layers)、[`assets/expr`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets/expr)、[`assets/views`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/assets/views)）
 - [`test/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/test) — 测试
+- [`skills/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/skills) — 内置技能手册：[`skills/dsh-whale-live2d-enhance/SKILL.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/skills/dsh-whale-live2d-enhance/SKILL.md)（《增强实操手册》；插件启用后自动注册进会话技能目录，见 [0.2.16 说明](#0216-内置技能-dsh-whale-live2d-enhance)）
 - [`tools/`](https://github.com/luodenghua327/dsh-whaleLive2D/tree/main/tools) — 素材制作脚本（追溯用）
 - [`ASSETS.md`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/ASSETS.md) — 素材来源清单
 - [`LICENSE`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/LICENSE) — MIT 许可全文
@@ -586,7 +601,7 @@ URL 参数可用于截图：`?expression=angry`、`?view=turn_back`、`?lookX=0.
 npm test
 ```
 
-覆盖单图换帧时序、位置瞬移、弧线缩放、旋转、串联、播放控制、非法输入、左右眼显隐、表情眼眶、分档眨眼、原始眼睛素材完整性、控制 API（表情、两套视角、参数夹取、错误码、pilosa / 旧 lfai apply、整体图像位移/旋转与边界）、dsh 兼容形态（无 default 导出、inject 声明、provide 先行、可选服务守卫、dsh ToolDefinition 工具登记与调用、指引可见性、工具服务重载、精简回执、bridgePort 默认开启及显式关闭）、网页容器拖动移动与头部外接框边界约束（P1–P9：头部贴边即止、身体可裁切、缩窗重夹、复位、动态头部框）、整体旋转几何与旋转后头部 AABB 边界（T1–T5）、分级标记（可选档）和 MCP（初始化、工具列表、切换视角、整体变换工具、通过控制桥共享状态）。
+覆盖单图换帧时序、位置瞬移、弧线缩放、旋转、串联、播放控制、非法输入、左右眼显隐、表情眼眶、分档眨眼、原始眼睛素材完整性、控制 API（表情、两套视角、参数夹取、错误码、pilosa / 旧 lfai apply、整体图像位移/旋转与边界）、dsh 兼容形态（无 default 导出、inject 声明、provide 先行、可选服务守卫、dsh ToolDefinition 工具登记与调用、指引可见性、工具服务重载、精简回执、bridgePort 默认开启及显式关闭）、网页容器拖动移动与头部外接框边界约束（P1–P9：头部贴边即止、身体可裁切、缩窗重夹、复位、动态头部框）、整体旋转几何与旋转后头部 AABB 边界（T1–T5）、分级标记（可选档）、内置技能 `dsh-whale-live2d-enhance` 的 SKILL.md 解析/注册/注销/清洗（S1–S4）和 MCP（初始化、工具列表、切换视角、整体变换工具、通过控制桥共享状态）。当前 `node --test test/*.test.mjs` 共 252 项。
 
 正面待机测试还检查补画尺寸和顺序、脚底锚点、局部弯曲、手腕跟随、眨眼过渡、循环边界、极限姿态下的网格方向及单图动作和木偶模式的切换。
 
@@ -603,13 +618,14 @@ npm test
 
 ## 验证记录
 
+- **0.2.16 内置技能打包**（2026-12-28，源码与解包）：`skills/dsh-whale-live2d-enhance/SKILL.md` 随包（本机路径/用户名清洗为 `%USERPROFILE%`；README 行号引用更新）；`src/index.mjs` 在插件启用时经 `ctx.skills.register` 自动注册（`source: bundled`、`provider: dsh-whale-live2d`、`resourceBase` 指向技能目录；`ctx.inject(['skills'])` 晚到兜底；停用/重载时注销）；`test/skill.test.mjs` S1–S4 与 `npm test` 共 252 项通过（0.2.15 的 248 项均保留）。装入用户 DSH Desktop（`desktop` profile，`file:` tgz）热重载后：`getState().skillRegistered === true`，`skill('dsh-whale-live2d-enhance')` 从插件目录加载（Base directory 为 profile 下插件 `skills/dsh-whale-live2d-enhance`），AI 工具 `dsh-whale-live2d__invoke` 正常。未在全新 profile 由真实模型对话触发自动加载。
 - **0.2.13 菜单与 AI 同时操作**　`test/desktop-order.test.mjs` 检查操作顺序、重置范围、失效实例和重复目标。Windows 端运行 `node test/e2e-appearance.mjs --quiet-windows --out <结果目录>` 可复测初次同步与日常操作中请求先后到达、回执延迟和反向修改等场景。测试使用模拟宿主注册工具，吸附只操作自建的 WinForms 窗口。静默选项会降低测试窗口的原生透明度并避免抢焦点，画布 CSS 和菜单处理逻辑保持原样。
 - **握手最终 update 竞态与右键菜单回归（2026-12-28，随 0.2.12 发布）** `node --test test/*.test.mjs` 共 216 项全部通过（新增握手 pending 暂存/版本放行、最终 update 字段纪元锁定合并纯单测，并补充桌面接线静态断言）。Windows Electron 45.8.2 隔离端到端 `node test/e2e-appearance.mjs` 28/28 通过（新增控制桥已处理最终 update 但响应延迟 80ms 期间 AI 改大小 360→448、AI 开启吸附、右键菜单透明度 75%→50% 三个真实场景，均核对控制器、桌宠实际显示/吸附与持久化状态一致）；`node test/e2e-idle.mjs` 离线待机首帧验证继续通过。桌面组件 0.1.11。
 - **桌面同步稳定性与离线待机页（2026-12-28，随 0.2.11 发布）** `node --test test/*.test.mjs` 共 215 项全部通过（新增 `test/desktop-sync.test.mjs` 7 项，覆盖连续反向外观指令、延迟回执、握手失败/延迟期间与本地手动操作合并、控制桥实例切换后的动作编号、离线构建内联；并更新桌面接线纯单测）。Windows Electron 45.8.2 隔离端到端 `node test/e2e-appearance.mjs` 25/25 通过（新增反向外观连续指令、握手失败不覆盖本机外观并定时重试、延迟 hello 期间 AI/本地合并、同一实例重连不重播、控制桥重启新实例同号动作播放）；`node test/e2e-idle.mjs` 在隔离 Electron 中加载重新生成的离线待机页面，确认真实首帧绘制（`ready=true`、引擎“局部形变”、画布非透明像素充足并保存截图）。桌面组件 0.1.10。
 - **桌面外观、吸附与单动作时长（2026-12-28，随 0.2.10 发布）** `node --test test/*.test.mjs` 共 208 项全部通过（新增外观规格/严格校验/握手与逐字段版本防旧回传、单动作毫秒时长与动作偏移归一化、六预设总时长、桌面主进程外观菜单/吸附 resize/预加载与渲染页接线纯单测）；Windows Electron 45.8.2 隔离端到端 `node test/e2e-appearance.mjs` 连续 4 次 19/19 通过，覆盖 DSH 原生工具 → 控制 API → 控制桥 SSE → 真实桌宠画布透明度/窗口宽度/动作时长、MCP 14 工具替换与默认时长、预设 1.5s 总时长、半透明整体旋转、桌宠未启动预设置后启动握手、桥断开重连保留与采纳本机实际外观、自建合成前台窗口下吸附开启/吸附中调大小和透明度/退出吸附。端到端仅向临时复制的桌宠与自建 WinForms 测试窗口移窗，不读取或移动用户其他窗口，不连接或重启用户已打开的桌宠。
 - **主动互动（2026-12-27，随 0.2.4 发布）** 在 0.2.3 基础上新增 6 项提示词测试，`npm test` 共 103 项通过。使用开发版附带的 Harness 0.2.2-rc.5 与 Cordis 4.1.0 隔离验证两种加载顺序，覆盖提示组装、原生调用与错误、TypeScript / Python 工具说明、权限过滤、子任务、服务重载和插件停用。未调用真实模型，尚未实测聊天中的选动作频率。已发布的 0.2.3 包不包含这次预览改动。
-- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 命名对齐后的 0.1.8；0.1.9 为文档与链接修复版，功能同 0.1.8）；Release `v0.1.8`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.8>（附 `dsh-whale-live2d.tgz`，约 37 MB，`npm pack` 产物，供无 npm 时的 tarball 安装/离线安装）；Release `v0.1.9`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.9>（附同名 `dsh-whale-live2d.tgz`，与 npm 0.1.9 同内容）；最新 Release `v0.2.14`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.2.14>（附 `dsh-whale-live2d.tgz`，与 npm 0.2.14 同内容；0.2.5–0.2.13 为本地迭代版，未逐版发布）；上一次公开 Release `v0.2.4`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.2.4>（与 npm 0.2.4 同内容）；awesome-dsh-plugin 收录 PR [#26846](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26846) 已提（`category: fun`，已按 npm 源更新：去掉 `tarball` 行、无 `npm:` 键；`check` 通过，仅 `Submission gate` 因仓库未满 1 天为红，2026-12-27 20:19 HKT 后自动重跑）。
-- **npm 发布**（2026-12-26）：`dsh-whale-live2d@0.1.8` 于 20:33 首次上线（tarball SHA1 `19616bb8d1fd5d2c32687082435b8e0204d25d2b`，37,076,866 B）；`0.1.9` 为修复 README/文档绝对链接后重发；`0.2.0` 为 DSH 界面挂件 + 自动启动桌宠版（2026-12-26 晚发布）；`0.2.1` 为 Electron 直连安装修复版（shasum `6f9af175ad1512a28a1ca1c76029422337c1f39b`，193 files / 37.1 MB）；`0.2.2` 为 Electron 移出插件目录修复版（shasum `ba38caa0dfa012886aa7c796b9b3403f03469394`；解决 DSH 更新/卸载卡死与“安装超时”）；`0.2.3` 为热更新控制桥回收 / 端口顺延修复版；`0.2.4` 为对话气泡、鼠标牵引、分层惯性、预设大小与主动互动版；0.2.5–0.2.13 为本地迭代版（未发 npm；含呆毛停留、AI 控外观/吸附/透明度/大小、气泡与牵引/吸附改进、菜单与 AI 同时调整等）；`0.2.14` 为窗口跟随/自动调整露出高度/还原后左键可用版（桌面组件 0.1.13；当前 `latest`，2026-12-28 发布；npmmirror 已同步）。隔离 profile `npm-test` 用 `dsh plugin --profile npm-test add dsh-whale-live2d@0.1.8` 安装（5.7 s），`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动后 `/api/state` 返回 `toolRegistered: true`、演示页 200、跨站 `Origin` 403。注：发布不足 24 小时时 `dsh plugin add dsh-whale-live2d` 会被 PNPM 跳过，需写 `dsh-whale-live2d@0.2.14`。
+- **仓库**：<https://github.com/luodenghua327/dsh-whaleLive2D>（`main`；2026-12-26 命名对齐后的 0.1.8；0.1.9 为文档与链接修复版，功能同 0.1.8）；Release `v0.1.8`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.8>（附 `dsh-whale-live2d.tgz`，约 37 MB，`npm pack` 产物，供无 npm 时的 tarball 安装/离线安装）；Release `v0.1.9`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.1.9>（附同名 `dsh-whale-live2d.tgz`，与 npm 0.1.9 同内容）；最新 Release `v0.2.16`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.2.16>（附 `dsh-whale-live2d.tgz`，与 npm 0.2.16 同内容；含内置技能）；`v0.2.14`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.2.14>（附 `dsh-whale-live2d.tgz`，与 npm 0.2.14 同内容；0.2.5–0.2.13 为本地迭代版，未逐版发布；0.2.15 未单独发布）；`v0.2.4`：<https://github.com/luodenghua327/dsh-whaleLive2D/releases/tag/v0.2.4>（与 npm 0.2.4 同内容）；awesome-dsh-plugin 收录 PR [#26846](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26846) 已提（`category: fun`，已按 npm 源更新：去掉 `tarball` 行、无 `npm:` 键；`check` 与 `Submission gate` 均通过，PR 可合并；2026-12-28 已把条目描述更新为 0.2.14 实际功能，0.2.16 再补充内置技能）。
+- **npm 发布**（2026-12-26）：`dsh-whale-live2d@0.1.8` 于 20:33 首次上线（tarball SHA1 `19616bb8d1fd5d2c32687082435b8e0204d25d2b`，37,076,866 B）；`0.1.9` 为修复 README/文档绝对链接后重发；`0.2.0` 为 DSH 界面挂件 + 自动启动桌宠版（2026-12-26 晚发布）；`0.2.1` 为 Electron 直连安装修复版（shasum `6f9af175ad1512a28a1ca1c76029422337c1f39b`，193 files / 37.1 MB）；`0.2.2` 为 Electron 移出插件目录修复版（shasum `ba38caa0dfa012886aa7c796b9b3403f03469394`；解决 DSH 更新/卸载卡死与“安装超时”）；`0.2.3` 为热更新控制桥回收 / 端口顺延修复版；`0.2.4` 为对话气泡、鼠标牵引、分层惯性、预设大小与主动互动版；0.2.5–0.2.13 为本地迭代版（未发 npm；含呆毛停留、AI 控外观/吸附/透明度/大小、气泡与牵引/吸附改进、菜单与 AI 同时调整等）；`0.2.14` 为窗口跟随/自动调整露出高度/还原后左键可用版（桌面组件 0.1.13，2026-12-28 发布）；`0.2.15` 为跟随左键修复版（桌面组件 0.1.14，未单独发 npm，随 0.2.16）；`0.2.16` 为内置 `dsh-whale-live2d-enhance` 技能手册版（含 0.2.15；桌面组件 0.1.14；当前 `latest`，2026-12-28 发布；npmmirror 已同步）。隔离 profile `npm-test` 用 `dsh plugin --profile npm-test add dsh-whale-live2d@0.1.8` 安装（5.7 s），`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动后 `/api/state` 返回 `toolRegistered: true`、演示页 200、跨站 `Origin` 403。注：发布不足 24 小时时 `dsh plugin add dsh-whale-live2d` 会被 PNPM 跳过，需写 `dsh-whale-live2d@0.2.16`。
 - **隔离 DSH 装载实测**（2026-12-26，DSH 0.2.2-rc.5，`DSH_HOME` 指向独立目录，未触碰官方 profile）：`dsh plugin --profile whale-link add <本目录>`（link 安装）成功；`--dump-config` 显示 `# == dsh-whale-live2d` 层与 `config: {}`；在 profile 的 [`cordis.patch.yml`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/cordis.patch.yml) 按 id 覆盖为 `{ bridgePort: 63998 }` 后 `--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后 `GET /api/state` 返回 `toolRegistered: true`（真实 `ctx.tools` 登记成功）、`feature.enabled: true`；本机桥 10/10 探测通过（状态 / 演示页 / 同源 POST / 无 Origin POST / 跨站 GET+POST 403 / `Origin: null` GET 200 + ACAO `*` / `Origin: null` POST 403 / 非回环 Host 403）。
 - **GitHub 直装实测**（2026-12-26，隔离 `DSH_HOME` + 新 profile）：命名对齐前（`lfai-whale-live2d`）与命名对齐后（`dsh-whale-live2d`）均用 `dsh plugin --profile <新 profile> add github:luodenghua327/dsh-whaleLive2D` 安装成功（pnpm 11.28.5）；对齐后装入 `dsh-whale-live2d` 文件（含 `desktop/` 源码与 `demo/screenshots/`，不含 `desktop/node_modules`）；`--dump-config` 显示 `# == dsh-whale-live2d, patched by ...`；启动 web profile 后桥 `GET /api/state` 返回 `toolRegistered: true`、`GET /` 演示页 200、跨站 `Origin` 请求 403。
 - **0.2.3 发布时的自动化测试** `node --test test/*.test.mjs` 共 97 项全部通过（含控制桥安全栅栏 F1–F11、挂件安全栅栏 P1–P7、桌面管理 M1–M12、Electron 安装器 E1–E4、DSH 兼容形态 D1–D6、demo 构建、MCP、桌面舞台）；[`demo/待机与补画.html`](https://github.com/luodenghua327/dsh-whaleLive2D/blob/main/demo/待机与补画.html) 重建后用 Headless Edge 实测加载 0 异常、canvas 正常、点击头部交互文案在位。
@@ -623,7 +639,7 @@ npm test
 - **0.2.3 热更新修复实测**（2026-12-26 晚）：插件清理时关闭控制桥（`ctx.effect` 收尾，含未就绪即卸载的 `disposed` 分支）+ 端口被占用时顺延（`8765`→`8766`…，最多 +9）；`test/bridge-fence.test.mjs` F11 通过；`npm test` 97/97。用户桌面 DSH 热更新（旧 0.2.2 桥占 8765 → 0.2.3 自动顺延 8766）后 AI 指令与桌宠同步恢复；重启 DSH 后回到 8765。
 - **0.2.4 验证**（2026-12-27，源码与解包）：`npm test` 140/140（新增 `ai-prompt` 6 项、`bubbles`、`grip`、`preset-scale` 及扩展后的 `page-drag`/`mcp`/`desktop-manager` 等）；开发版 Harness 0.2.2-rc.5 与 Cordis 4.1.0 隔离检查：互动指引 24/24、气泡 28/28、两种加载顺序与控制桥事件；Electron 45.8.2 三档缩放各完成基本交互 39 项、中断与换抓 35 项、落地 52 项、开关与重启 26 项、预设 198 项；网页 14/14、离线互动页 53/53、快拖录制 14/14、局部渲染 29/29；测量（240 ms 右快拖呆毛峰值 54.00°→34.46°，突加速 42.76°→20.29°，松尾停稳双脚横差 < 1 逻辑像素）。未测：真实模型对话中 AI 的实际选择与端到端链路、可见 Windows 桌面的系统合成、实体鼠标手感；见 `归档清单-DSH鲸鱼娘分层惯性-2026-12-27.md`。
 - **0.2.13 / 0.2.14 验证**（2026-12-28，源码与解包）：0.2.13 `npm test` 222/222、Electron 38/38；0.2.14 `npm test` 235/235、Electron 38/38；窗口跟随专项 1258 项断言（模拟 DSH 宿主注册实际工具 + 真实控制桥 + MCP + Windows Electron + 自建 WinForms 目标窗；未用物理鼠标/真实混合缩放多屏/高权限独占窗口）；离线重建逐字节一致、离线首帧通过。0.2.14 已装入用户 DSH Desktop（`desktop` profile，`file:` tgz）并热重载实测：新实例 `whale-my6q5iul-3-ii5ea1`、挂件/自动启桌宠、`getState`/`playMotion` 通过、桥 8765 同步正常。详见归档 `work/w8-live2d/dsh-dock-2026-12-28-0214/README.md`。
-- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；0.2.4 的可见桌面系统合成与实体鼠标手感（合成输入/事件已测）；0.2.14 的窗口跟随/自动调高度/最大化隐藏未用实体鼠标、真实混合缩放多屏与高权限/独占全屏窗口实测（1258 项专项断言为模拟宿主 + 自建 WinForms 目标窗）；真实模型对话中由 AI 自动调用 `dsh-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin PR #26846 的合并（已提、gate 等仓库满 1 天自动重跑）；dshmarket 安装本包（npm 源，0.2.0+ 挂件）未单独实测；Electron 在干净 profile 下由挂件自动下载安装的整链路（0.2.1 安装器与 0.2.2 外部安装路径已在本机临时目录实测直连下载/解压/运行，manager 的 `start()`/`stop()` 已用真实外部 Electron 实测；干净 profile 首装未单独实测）；DSH 桌面端（Electron 壳）内的挂件显示未在本机验证（隔离实测为 web 模式；用户桌面端 0.2.0 已实测显示挂件，截图确认）。
+- **未测 / 待补**：DSH 0.3 / 0.4；macOS / Linux 桌面悬浮窗（Windows-only）；0.2.4 的可见桌面系统合成与实体鼠标手感（合成输入/事件已测）；0.2.14 的窗口跟随/自动调高度/最大化隐藏未用实体鼠标、真实混合缩放多屏与高权限/独占全屏窗口实测（1258 项专项断言为模拟宿主 + 自建 WinForms 目标窗）；真实模型对话中由 AI 自动调用 `dsh-whale-live2d__invoke` 的端到端链路（已验证到装载、工具登记、`/api/invoke` 与 `/api/state` 直接调用）；awesome-dsh-plugin PR #26846 的合并（已提、gate 等仓库满 1 天自动重跑）；0.2.16 内置技能仅验证注册与 `skill` 加载来源，未在全新 profile 由真实模型对话触发自动加载；dshmarket 安装本包（npm 源，0.2.0+ 挂件）未单独实测；Electron 在干净 profile 下由挂件自动下载安装的整链路（0.2.1 安装器与 0.2.2 外部安装路径已在本机临时目录实测直连下载/解压/运行，manager 的 `start()`/`stop()` 已用真实外部 Electron 实测；干净 profile 首装未单独实测）；DSH 桌面端（Electron 壳）内的挂件显示未在本机验证（隔离实测为 web 模式；用户桌面端 0.2.0 已实测显示挂件，截图确认）。
 
 ## 致谢与出处
 

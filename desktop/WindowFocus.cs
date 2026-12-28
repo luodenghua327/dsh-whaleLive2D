@@ -23,6 +23,8 @@ internal static class WindowFocus {
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr win, out uint pid);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint tid, ref GuiInfo info);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr win, out Rect r);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr win);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr win);
@@ -42,8 +44,21 @@ internal static class WindowFocus {
     static int lastMoveAt, lastRequestedTop;
     static readonly AutoResetEvent wake = new AutoResetEvent(false);
     static string command;
+    static int pendingRelease;
 
-    // Only the monotonically increasing sample number and geometry cross the pipe.
+    // Only after the pet got WM_MOUSEACTIVATE without a button down. The release can
+    // happen outside its window. Check the physical primary button, never the keyboard.
+    static bool WaitForPrimaryRelease() {
+        int ticket = Volatile.Read(ref pendingRelease);
+        if (ticket == 0) return false;
+        int button = GetSystemMetrics(23) == 0 ? 1 : 2; // SM_SWAPBUTTON
+        if ((GetAsyncKeyState(button) & 0x8000) != 0) return true;
+        if (Interlocked.CompareExchange(ref pendingRelease, 0, ticket) == ticket)
+            Console.WriteLine("release " + ticket);
+        return false;
+    }
+
+    // The foreground report contains a sample number and geometry only.
     struct Snapshot {
         public IntPtr Window;
         public uint Pid;
@@ -131,7 +146,8 @@ internal static class WindowFocus {
             }
             string request = Interlocked.Exchange(ref command, null);
             if (request != null) MakeRoom(s, serial, request);
-            wake.WaitOne(hot > 0 ? 15 : 70);
+            bool held = WaitForPrimaryRelease();
+            wake.WaitOne(held ? 10 : hot > 0 ? 15 : 70);
             if (hot > 0) hot--;
         }
     }
@@ -143,7 +159,13 @@ internal static class WindowFocus {
         thread.Start();
         string line;
         while ((line = Console.ReadLine()) != null) {
-            Interlocked.Exchange(ref command, line);
+            int ticket;
+            if (line.StartsWith("press ", StringComparison.Ordinal) &&
+                int.TryParse(line.Substring(6), out ticket) && ticket >= 0) {
+                Interlocked.Exchange(ref pendingRelease, ticket);
+            } else {
+                Interlocked.Exchange(ref command, line);
+            }
             wake.Set();
         }
         // Closing the parent's pipe also ends this worker after a crash.

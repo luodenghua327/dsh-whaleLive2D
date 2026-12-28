@@ -140,6 +140,70 @@ test('点击自己、短暂失焦和无可用窗口，均不会错把桌宠当�
   assert.deepEqual(a.requests,[]);
 });
 
+test('桌面等待时可以自由拖动，原位置更新后继续吸附，水平比例和露出高度独立保存',()=>{
+  const a=setup(900,true),s=a.session;
+  s.receive(normal);
+  s.setRatio(.27);
+  assert.equal(s.beginHomeDrag(),false);
+  s.receive({kind:'none'});
+  a.step(300);
+  assert.equal(s.frame.phase,'waiting');
+  assert.ok(s.beginHomeDrag());
+  assert.equal(s.resize(home),false);
+  const next={...home,x:home.x+42,y:home.y+18};
+  s.endHomeDrag(next);
+  assert.deepEqual(s.frame,{phase:'waiting',x:next.x,y:next.y});
+  s.receive({...normal,id:2});
+  assert.equal(s.frame.phase,'perch');
+  assert.equal(s.frame.cut,900);
+  assert.equal(s.ratio,.27);
+  s.receive({kind:'none'});
+  a.step(400);
+  assert.deepEqual(s.frame,{phase:'waiting',x:next.x,y:next.y});
+  assert.equal(a.pending,0);
+});
+
+test('桌面拖动期间不抢鼠标，松手跟随最后一个应用，不能把旧的净空请求带过去',()=>{
+  const a=setup(850,true),s=a.session;
+  s.receive({kind:'none'});
+  assert.ok(s.beginHomeDrag());
+  s.receive({...normal,id:2,top:4});
+  a.step(600);
+  s.receive({...normal,id:3,top:710});
+  a.step(700);
+  assert.equal(s.frame.phase,'waiting');
+  const next={...home,x:73,y:61};
+  s.endHomeDrag(next);
+  a.step(500);
+  assert.equal(s.frame.phase,'perch');
+  assert.equal(s.frame.y+dockSeam(home.height,850),710);
+  assert.deepEqual(a.requests,[]);
+  s.receive({kind:'none'});
+  a.step(240);
+  assert.equal(s.frame.x,73);
+  assert.equal(s.frame.y,61);
+});
+
+test('等待时拖动遇到全屏，松手后暂藏并在还原后接受新的窗沿操作',()=>{
+  const a=setup(810,true),s=a.session;
+  assert.ok(s.beginHomeDrag());
+  s.receive({...normal,id:2,fullscreen:true,top:0});
+  a.step(800);
+  assert.equal(s.frame.phase,'waiting');
+  s.endHomeDrag({...home,x:62});
+  a.step(900);
+  assert.equal(s.frame.phase,'hidden');
+  assert.equal(s.beginHomeDrag(),false);
+  s.receive({...normal,id:3});
+  a.step(750);
+  assert.ok(s.beginSlide(30,0));
+  s.endSlide();
+  assert.equal(s.frame.phase,'perch');
+  s.stop();
+  assert.equal(s.beginHomeDrag(),false);
+  assert.equal(a.pending,0);
+});
+
 test('按身体滑动时只改变横坐标，松手后再接管最新焦点', () => {
   const a=setup(),s=a.session;
   s.receive(normal);

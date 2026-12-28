@@ -1,11 +1,11 @@
 import { WAIST, CROWN, TUFT, FLIGHT, RETURN_MS, dockCut, tugReturnCut, dockRatio, dockSeam, dragCut, flightFrame, perchPosition,
   returnPosition, slideRatio, tugPosition, visibleCut, windowEdge } from './window-dock.mjs';
 
-// 单次吸附拥有独立的坐标和计时器。完全不写普通桌宠位置。
+// 窗沿的坐标和计时器独立。只有全身等待时的主动拖动才会更新普通桌宠位置。
 // 窗口拖动时跟随，但只在用户结束移动、窗口稳定之后申请一次净空。
 export function createDockSession({ home, ratio, cut, hideOnMaximize = false, screen, present, requestSpace, complete, clock = globalThis }) {
   let sample, edge, timer, timeout, flight, slide, rebound;
-  let closed = false, lastRequest;
+  let closed = false, lastRequest, draggingHome = false;
   let frame = { phase: 'waiting', x: home.x, y: home.y };
   ratio = dockRatio(ratio);
   cut = dockCut(cut);
@@ -78,7 +78,7 @@ export function createDockSession({ home, ratio, cut, hideOnMaximize = false, sc
   // 仅主动上拉、恢复半身和揪毛回弹需要为这一次操作额外留空间。
   function follow(stable = false, minimum = TUFT) {
     cancelWait();
-    if (closed || flight != null || slide || !sample || sample.kind === 'self') return;
+    if (closed || flight != null || slide || draggingHome || !sample || sample.kind === 'self') return;
     cancelReturn();
     const s = sample;
     const hidden = frame.phase === 'hidden';
@@ -139,7 +139,7 @@ export function createDockSession({ home, ratio, cut, hideOnMaximize = false, sc
   }
   // 吸附期间调整桌宠大小：只更新用于落点与净空的 home，保留水平比例、露出裁线与当前跟随目标。
   function resize(nextHome) {
-    if (closed || flight != null || slide) return false;
+    if (closed || flight != null || slide || draggingHome) return false;
     if (!nextHome || !['x', 'y', 'width', 'height'].every((k) => Number.isFinite(nextHome[k]))) return false;
     const width = Math.round(nextHome.width), height = Math.round(nextHome.height);
     if (width <= 0 || height <= 0) return false;
@@ -194,6 +194,19 @@ export function createDockSession({ home, ratio, cut, hideOnMaximize = false, sc
     refresh: follow,
     setRatio,
     resize,
+    // 没有前台应用时用普通桌宠的拖动。拖动和回摆期间只记录最新前台，手势结束后再跟随。
+    beginHomeDrag() {
+      if (closed || frame.phase !== 'waiting' || flight != null || slide) return false;
+      cancelWait();
+      draggingHome = true;
+      return true;
+    },
+    endHomeDrag(nextHome) {
+      if (!draggingHome || closed) return;
+      draggingHome = false;
+      resize(nextHome);
+      follow();
+    },
     restoreHeight() {
       if (closed || flight != null || slide) return;
       cancelReturn();
